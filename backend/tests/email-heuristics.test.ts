@@ -39,12 +39,30 @@ describe("runEmailHeuristics — conclusive paths", () => {
     expect(v.response!.reasons[0]!.code).toBe("display-name-spoof");
   });
 
-  it("display-name spoof from a free mail account short-circuits to malicious", () => {
-    const v = runEmailHeuristics(
-      email({ from: "Chase Bank <alerts.chase@gmail.com>", subject: "Hello", body: "Hi." }),
-    );
-    expect(v.conclusive).toBe(true);
-    expect(v.response!.verdict).toBe("malicious");
+  it("a brand word from a free mail account alone is only a hint", () => {
+    for (const from of [
+      "Chase Miller <chase.miller@gmail.com>",
+      "Apple Valley HOA <applevalleyhoa@yahoo.com>",
+    ]) {
+      const v = runEmailHeuristics(email({ from, subject: "Hello", body: "See you Thursday." }));
+      expect(v.conclusive, from).toBe(false);
+      expect(v.inconclusiveReasons.map((r) => r.code)).toContain("display-name-spoof");
+    }
+  });
+
+  it("a brand's country site or sister domain is not a display-name spoof", () => {
+    for (const from of [
+      "PayPal <service@paypal.co.uk>",
+      "Binance <do-not-reply@binance.us>",
+      "Workday <notify@myworkday.com>",
+      "Amazon Web Services <no-reply@signin.aws>",
+    ]) {
+      const v = runEmailHeuristics(
+        email({ from, subject: "Action required", body: "Please verify your account now." }),
+      );
+      expect(v.response?.verdict, from).not.toBe("malicious");
+      expect(v.inconclusiveReasons.map((r) => r.code)).not.toContain("display-name-spoof");
+    }
   });
 
   it("a brand word in a display name alone is only a hint (Chase is also a first name)", () => {
@@ -165,11 +183,26 @@ describe("runEmailHeuristics — ordinary mail is cleared without the model", ()
         links: [
           "https://www.amazon.com/gp/your-account/order-details?orderID=1",
           "https://www.ups.com/track",
+          "mailto:help@amazon.com",
         ],
+        headerHints: { dmarcPass: true },
       }),
     );
     expect(v.conclusive).toBe(true);
     expect(v.response!.verdict).toBe("safe");
+  });
+
+  it("the same receipt without a DMARC pass goes to the model (a From line proves nothing)", () => {
+    const v = runEmailHeuristics(
+      email({
+        from: "Amazon.com <auto-confirm@amazon.com>",
+        subject: "Your Amazon.com order has shipped",
+        body: "Track your package.",
+        links: ["https://www.amazon.com/gp/your-account/order-details?orderID=1"],
+      }),
+    );
+    expect(v.conclusive).toBe(false);
+    expect(v.inconclusiveReasons).toEqual([]);
   });
 
   it("a link to a real site that sits one letter from a brand does not flag the email", () => {
@@ -184,6 +217,7 @@ describe("runEmailHeuristics — ordinary mail is cleared without the model", ()
           subject: "Today",
           body: "Read more.",
           links: [link],
+          headerHints: { dmarcPass: true },
         }),
       );
       expect(v.response?.verdict, link).toBe("safe");

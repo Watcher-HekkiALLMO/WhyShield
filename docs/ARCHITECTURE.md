@@ -84,35 +84,48 @@ For a page the user navigates to, in order:
    sites; an unexpired Continue-anyway.
 2. **Backend heuristics.** The same clearing checks again (other
    clients, defence in depth), then the one rule strong enough to warn
-   by itself: a deceptive look-alike of a brand (`typosquat-of-brand`).
-   Short brand names only match on visually deceptive swaps (digits,
-   `rn`/`m`, homoglyphs), never on plain edit distance, because real
-   sites sit one letter away from them: usps.com/ups.com,
-   usa.gov/ssa.gov, ubs.com/ups.com, xe.com/x.com. Everything else (a
-   public IP, a risky ending, punycode, a brand name inside another
-   domain, a near miss) is a hint for the model.
+   by itself: a visually deceptive spelling of a brand name of five or
+   more letters (`typosquat-of-brand`: digit swaps, `rn`/`m`,
+   homoglyphs), in any label or hyphen-separated part of the host.
+   Plain edit distance is never conclusive, because real sites sit one
+   letter from brands (usps.com/ups.com, usa.gov/ssa.gov, papal.com,
+   discard.com), and short names are never conclusive either ("dh1" is
+   a postcode). Everything else (a public IP, a risky ending, punycode,
+   a brand name inside another domain, a near miss) is a hint for the
+   model. The known-sites list holds no link shorteners or redirectors
+   and excludes hosts where anyone can publish a page.
 3. **Page check** (`backend/src/page-inspect.ts`). The Worker fetches
    the page itself and summarises it: redirect chain, title, password
    prompt, off-site form targets, start of the visible text. Query
-   strings are dropped and token-looking paths fall back to the front
-   page so a one-time link is never consumed; local addresses are
-   refused on every hop; hops, time and bytes are capped.
+   strings are dropped, and a path that carries an action word or a
+   token-looking part falls back to the front page, so a one-time link
+   is not opened on the user's behalf (best effort). Every redirect hop
+   goes through the same rules; local addresses are refused on every
+   hop; hops, time and bytes are capped.
 4. **Model** (Haiku), with the address, the hints, and the page summary
    quoted as untrusted data. The prompt defaults to "safe" and asks for
    concrete evidence. Afterwards the code enforces the rule: a non-safe
-   verdict with no hint, no password prompt and no off-site form is held
+   verdict with no hint, no password prompt, no off-site form and no
+   brand named in the title of a page that brand does not host is held
    below the default warning threshold. An unreadable model reply is
-   answered "safe", not "suspicious".
+   answered "safe", not "suspicious", and is not cached; a verdict
+   reached without seeing the page is cached for an hour, not a day.
+
+In the extension, a verdict is applied only if it still belongs to the
+tab's latest navigation, and when a navigation commits after a
+server-side redirect the address it landed on is checked as well.
 
 For an email: link heuristics first (a deceptive look-alike link or a
 bare public IP link is conclusive), then sender checks. A brand word in
-the display name with an unrelated address is conclusive only when a
-second signal agrees (pressure or credential language, or a free mail
-account); alone it is a hint, because "Chase" is also a first name and
-real brand mail often comes from a sister domain. An email from a
-well-known sender, linking only to well-known sites, with no signal at
-all is cleared without the model. The rest go to the model, whose prompt
-likewise defaults to "safe".
+the display name with an unrelated address is conclusive only when the
+message itself agrees (pressure or credential language); alone it is a
+hint, even from a free mail account, because "Chase" is also a first
+name and real brand mail often comes from a country or sister domain.
+An email is cleared without the model only when DMARC passed for a
+well-known sender, every web link goes to a well-known site, and no
+signal fired. The extension does not supply a DMARC result today, so in
+practice every email without a conclusive finding goes to the model,
+whose prompt likewise defaults to "safe".
 
 Verdict caches (KV and the extension's local cache) carry a version in
 their key prefix. Bump it whenever verdict logic changes so stale
@@ -319,7 +332,8 @@ own JS chunks; that is build output, not a grant to page scripts.
   toggles live in `chrome.storage.sync`. The bring-your-own API key
   lives in `chrome.storage.local` only. Secrets must not ride Chrome
   Sync onto other devices or Google's servers.
-- Trusted hosts are an **exact host match, lowercase, port kept**. No
+- Trusted hosts are a **host match, lowercase, port kept, ignoring a
+  leading "www."** (the Continue-anyway bypass uses the same rule). No
   subdomain inheritance, same rule as the Continue-anyway bypass list.
   A trusted host skips analysis entirely: no cache lookup, no backend
   call, so the host never leaves the machine. **URL-only by decision**:

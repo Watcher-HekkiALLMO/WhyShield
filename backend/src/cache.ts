@@ -1,6 +1,16 @@
 import type { AnalyzeEmailRequest, AnalyzeResponse } from "./types";
 
 const CACHE_TTL_SECONDS = 60 * 60 * 24; // 24 hours
+// For verdicts reached without seeing the page (it was unreachable or
+// off-limits): worth a fresh look soon.
+export const SHORT_CACHE_TTL_SECONDS = 60 * 60; // 1 hour
+
+// Did the model actually reach this verdict? False for the "we couldn't
+// check" fallback, which must not be stored: one bad reply would
+// otherwise pin a site as unchecked-but-safe for a day.
+export function wasJudgedByModel(verdict: AnalyzeResponse): boolean {
+  return verdict.reasons.some((r) => r.code === "model-cleared" || r.code === "model-flagged");
+}
 
 // SHA-256 hex digest using the Web Crypto API (available globally in
 // Cloudflare Workers).
@@ -44,6 +54,7 @@ export async function putCachedVerdict(
   kv: KVNamespace,
   cacheKey: string,
   verdict: AnalyzeResponse,
+  ttlSeconds: number = CACHE_TTL_SECONDS,
 ): Promise<void> {
-  await kv.put(cacheKey, JSON.stringify(verdict), { expirationTtl: CACHE_TTL_SECONDS });
+  await kv.put(cacheKey, JSON.stringify(verdict), { expirationTtl: ttlSeconds });
 }

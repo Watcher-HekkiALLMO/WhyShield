@@ -1,5 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { brandNamedIn } from "./heuristics/typosquat";
+import { isKnownDomain } from "./known-domains";
 import type { PageEvidence } from "./page-inspect";
+import { parseModelJson } from "./model-json";
 import type { AnalyzeResponse, Reason } from "./types";
 
 // Cheap, fast model for the URL pre-filter. The bigger Sonnet model will
@@ -51,7 +54,6 @@ interface ClaudeOutput {
 const WEAK_HINTS: ReadonlySet<string> = new Set([
   "suspicious-tld",
   "punycode-host",
-  "near-brand-name",
   "brand-name-in-host",
 ]);
 
@@ -100,13 +102,17 @@ Respond with the JSON object described in your instructions.`;
 }
 
 // Is there anything concrete behind a non-safe verdict? A pre-filter
-// signal, a password prompt, or a form posting to another host. When
-// none of these exist the model is judging on the look of an address,
-// which is exactly the guess that used to flag ordinary sites.
+// signal, a password prompt, a form posting to another site, or a page
+// whose title names a brand it isn't hosted by (a fake "PayPal" page that
+// only collects a card number has no password field). When none of these
+// exist the model is judging on the look of an address, which is exactly
+// the guess that used to flag ordinary sites.
 function hasConcreteSignal(input: ClaudeInput): boolean {
   if (input.heuristicHints.length > 0) return true;
-  if (!input.page) return false;
-  return input.page.hasPasswordField || input.page.externalFormHosts.length > 0;
+  const page = input.page;
+  if (!page) return false;
+  if (page.hasPasswordField || page.externalFormHosts.length > 0) return true;
+  return !isKnownDomain(page.finalHost) && brandNamedIn(page.title, page.finalHost) !== null;
 }
 
 // Below the default warning threshold (0.7), so a verdict capped here
@@ -134,13 +140,15 @@ export async function classifyWithClaude(input: ClaudeInput): Promise<AnalyzeRes
     return fallbackInconclusive(input.heuristicHints);
   }
 
-  let parsed: ClaudeOutput;
-  try {
-    parsed = JSON.parse(stripCodeFence(textBlock.text)) as ClaudeOutput;
-  } catch {
-    return fallbackInconclusive(input.heuristicHints);
-  }
-  if (!parsed || !VERDICTS.has(parsed.verdict) || typeof parsed.explanation !== "string") {
+  const parsed = parseModelJson(textBlock.text) as ClaudeOutput | null;
+  // An empty explanation is unusable too: the warning page would have
+  // nothing to show.
+  if (
+    !parsed ||
+    !VERDICTS.has(parsed.verdict) ||
+    typeof parsed.explanation !== "string" ||
+    parsed.explanation.trim() === ""
+  ) {
     return fallbackInconclusive(input.heuristicHints);
   }
 
@@ -180,12 +188,4 @@ function clamp01(n: unknown): number {
   const x = typeof n === "number" ? n : Number(n);
   if (!Number.isFinite(x)) return 0.5;
   return Math.max(0, Math.min(1, x));
-}
-
-// Some models like to wrap JSON in ```json ... ``` even when told not to.
-function stripCodeFence(s: string): string {
-  return s
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
 }

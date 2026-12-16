@@ -1,4 +1,5 @@
 import { FREE_EMAIL_PROVIDERS, REGULATED_BRANDS, type RegulatedBrand } from "../email-brands";
+import { registrableDomain, splitRegistrable } from "../heuristics/domain";
 import { editDistance } from "../heuristics/typosquat";
 import { isKnownDomain } from "../known-domains";
 import type { Reason } from "../types";
@@ -41,6 +42,7 @@ export function detectDisplayMismatch(parsed: ParsedFrom): DisplayMismatchHit | 
   for (const brand of REGULATED_BRANDS) {
     if (!mentionsBrand(parsed.displayName, brand.humanName)) continue;
     if (hostBelongsToDomain(parsed.host, brand.domain)) return null; // legit
+    if (isSisterDomain(parsed.host, brand)) return null; // legit
     if (isOneEditTyposquat(parsed.host, brand.domain)) return null; // not our case
     return {
       reason: {
@@ -52,6 +54,26 @@ export function detectDisplayMismatch(parsed: ParsedFrom): DisplayMismatchHit | 
     };
   }
   return null;
+}
+
+// Other domains a brand really sends mail from. Kept here rather than in
+// the known-sites list because some of them host anyone's content on the
+// web (amazonaws.com) even though only the brand sends mail as them.
+const SISTER_DOMAINS: Readonly<Record<string, readonly string[]>> = {
+  Amazon: ["amazonaws.com", "signin.aws", "amazonses.com"],
+  Workday: ["myworkday.com"],
+  IRS: ["govdelivery.com"],
+  UPS: ["theupsstore.com"],
+  Zelle: ["zelle.com"],
+};
+
+// The brand's country site or a listed sister domain: "PayPal" from
+// paypal.co.uk, "Binance" from binance.us, "Workday" from myworkday.com.
+function isSisterDomain(host: string, brand: RegulatedBrand): boolean {
+  const [name] = splitRegistrable(registrableDomain(host));
+  const [brandName] = splitRegistrable(brand.domain);
+  if (name === brandName) return true;
+  return (SISTER_DOMAINS[brand.humanName] ?? []).some((d) => hostBelongsToDomain(host, d));
 }
 
 // Word-boundary case-insensitive match. Avoids matching "Apple" inside

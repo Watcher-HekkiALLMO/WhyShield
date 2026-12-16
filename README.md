@@ -106,7 +106,7 @@ Expected response shape (a typosquat link in the body short-circuits to a conclu
 }
 ```
 
-Other email reason codes you may see: `display-name-spoof`, `reply-to-mismatch`, `urgency-language`, `credential-request-language`, `free-email-brand-impersonation`, `link-ip-as-host`, `link-suspicious-tld`, `link-punycode-host`, `auth-spf-fail`, `auth-dkim-fail`, `auth-dmarc-fail`, `model-flagged`, `model-cleared`. Heuristic-conclusive cases skip the AI; everything else is bundled with the heuristic hints and sent to Claude Haiku for a final verdict.
+Other email reason codes you may see: `display-name-spoof`, `reply-to-mismatch`, `urgency-language`, `credential-request-language`, `free-email-brand-impersonation`, `link-ip-as-host`, `link-suspicious-tld`, `link-punycode-host`, `link-near-brand-name`, `link-brand-name-in-host`, `auth-spf-fail`, `auth-dkim-fail`, `auth-dmarc-fail`, `model-flagged`, `model-cleared`, `no-signals`. Heuristic-conclusive cases skip the AI; everything else is bundled with the heuristic hints and sent to Claude Haiku for a final verdict.
 
 Stream a Sonnet explanation for an email:
 

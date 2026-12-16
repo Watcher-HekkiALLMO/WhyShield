@@ -48,6 +48,10 @@ const flagged = new Map<string, { payload: AnalyzeEmailRequest; verdict: Analyze
 // Re-entry guard. processCurrentMessage awaits the backend; we don't
 // want a second observer-fired tick stomping on it mid-flight.
 let processing = false;
+// Set when a tick arrives while one is in flight. Without it that tick
+// was simply dropped: open email B while A was still being checked, and
+// B stayed unchecked until Gmail happened to change the page again.
+let rerunWhenDone = false;
 
 function inSkippedFolder(): boolean {
   // Hash like "#inbox/<threadId>" or "#search/<query>/<threadId>" — the
@@ -80,7 +84,10 @@ function findLatestExpandedMessage(): HTMLElement | null {
 }
 
 async function processCurrentMessage(): Promise<void> {
-  if (processing) return;
+  if (processing) {
+    rerunWhenDone = true;
+    return;
+  }
   if (inSkippedFolder()) return;
 
   processing = true;
@@ -145,6 +152,10 @@ async function processCurrentMessage(): Promise<void> {
     alertShown(payload, result.verdict);
   } finally {
     processing = false;
+    if (rerunWhenDone) {
+      rerunWhenDone = false;
+      scheduleProcess();
+    }
   }
 }
 

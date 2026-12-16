@@ -14,7 +14,8 @@ Manifest source: `extension/manifest.config.ts`. Built manifest:
 
 - **Code:** `chrome.webNavigation.onBeforeNavigate` in
   `extension/src/background/index.ts`. The handler filters to the top
-  frame, skips `chrome://` and similar schemes, trusted hosts, and recent
+  frame, skips anything that is not an http(s) page, local addresses,
+  the built-in list of well-known sites, trusted hosts, and recent
   bypasses, then fetches or reuses a verdict and, if the verdict warrants
   it, replaces the tab's URL with the extension's warning page.
 - **Why this and not a host permission:** the event delivers the URL on
@@ -101,9 +102,9 @@ from the backend. Nothing fetched is executed.
 
 | Trigger | Endpoint | Body |
 |---|---|---|
-| Any top-level navigation not cached, trusted, or bypassed | `POST /analyze/url` | `{ url }`: the full address |
+| A top-level navigation that is not a well-known site, a local address, cached, trusted, or bypassed | `POST /analyze/url` | `{ url }`: the full address. If its own rules do not settle it, the backend then requests that public page itself (no query string, no user cookies) to summarise it for the verdict |
 | Opening a message in Gmail (email warnings on) | `POST /analyze/email` | `{ from, subject, body, links[] }`: sender line, subject, message text with Gmail-marked quoted replies stripped, link destinations |
-| "Explain why" on a site warning | `POST /explain/url` | the address plus the verdict, confidence, and reason codes |
+| "Explain why" on a site warning | `POST /explain/url` | the address plus the verdict, confidence, reason codes, and the short finding shown on the warning page |
 | "Explain why" on an email banner | `POST /explain/email` | the same email fields plus the verdict, confidence, and reason codes |
 
 Every request carries `X-WhyShield-Install` (random UUID, rate limiting

@@ -44,14 +44,20 @@ export async function putCachedVerdict(url: URL, response: AnalyzeResponse): Pro
   await chrome.storage.local.set({ [key]: entry });
 }
 
-// Bypass list: keyed by *exact host*. Subdomains do NOT inherit the bypass
+// Bypass list: keyed by host. Subdomains do NOT inherit the bypass
 // — clicking Continue Anyway on paypa1.com/login bypasses paypa1.com only.
 // login.paypa1.com still gets analyzed independently. This is intentional:
 // phishing kits often serve different surfaces under different subdomains
 // of the same registrable domain, and a bypass should not extend to
 // content the user hasn't actually seen and consented to.
+//
+// A leading "www." is the one exception: example.com and www.example.com
+// are the same site to everyone, sites bounce between the two, and
+// without this a redirect from one to the other re-warns right after
+// "Continue anyway". (Same rule as Trusted sites in shared/settings.ts.)
 function bypassKey(host: string): string {
-  return `bypass:${host}`;
+  const h = host.toLowerCase();
+  return `bypass:${h.startsWith("www.") ? h.slice(4) : h}`;
 }
 
 export async function isHostBypassed(host: string): Promise<boolean> {

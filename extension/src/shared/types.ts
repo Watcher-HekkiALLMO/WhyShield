@@ -73,6 +73,10 @@ export interface ExplainUrlContext {
   verdict: Verdict;
   confidence: number;
   reasons: Reason[];
+  // The short explanation shown on the warning page. Sent along so the
+  // longer explanation stays consistent with it (a verdict can rest on
+  // what the page contained, which the reason codes don't capture).
+  summary?: string;
 }
 
 export interface ExplainEmailContext {

@@ -50,13 +50,23 @@ function shouldInterstitial(v: AnalyzeResponse, threshold: number): boolean {
 
 // Build the URL the tab gets redirected to when we want to show the
 // warning. The interstitial reads back the verdict from the query string.
-function buildWarningUrl(originalUrl: string, verdict: AnalyzeResponse): string {
+//
+// `alreadyCommitted` says the flagged page had started loading before the
+// verdict arrived, so it sits in the tab's history right behind the
+// warning. "Go back" then has to step over it, or it would land on the
+// flagged page and be warned again in a loop.
+function buildWarningUrl(
+  originalUrl: string,
+  verdict: AnalyzeResponse,
+  alreadyCommitted: boolean,
+): string {
   const params = new URLSearchParams({
     url: originalUrl,
     verdict: verdict.verdict,
     confidence: String(verdict.confidence),
     explanation: verdict.explanation,
     reasons: JSON.stringify(verdict.reasons),
+    back: alreadyCommitted ? "2" : "1",
   });
   return `${chrome.runtime.getURL(WARNING_PAGE_PATH)}?${params.toString()}`;
 }
@@ -75,14 +85,26 @@ chrome.runtime.onInstalled.addListener(async () => {
   if (stale.length > 0) await chrome.storage.local.remove(stale);
 });
 
-chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
-  // frameId 0 = top-level frame. Subframes (iframes) navigate constantly
-  // and aren't the right surface for phishing UX.
-  if (details.frameId !== 0) return;
+// The newest top-level navigation the user started in each tab. A
+// verdict can take a few seconds (the backend may fetch the page), and by
+// then the user may have moved on; a warning about a page they already
+// left must not take over the tab. In memory only: if the worker was
+// restarted in between there is no entry, and the check is skipped.
+const latestNavigation = new Map<number, number>();
+let navigationCounter = 0;
 
+// Top-level URLs that have actually committed (started rendering) in
+// each tab, so the warning page knows whether the flagged page is sitting
+// in the tab's history behind it.
+const committedUrl = new Map<number, string>();
+
+// Check one address for one tab and, if it warrants it, replace the tab
+// with the warning page. `navigation` is the id of the user navigation
+// this check belongs to.
+async function checkAndWarn(tabId: number, rawUrl: string, navigation: number): Promise<void> {
   let parsed: URL;
   try {
-    parsed = new URL(details.url);
+    parsed = new URL(rawUrl);
   } catch {
     return;
   }
@@ -101,14 +123,44 @@ chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
 
   let verdict = await getCachedVerdict(parsed);
   if (!verdict) {
-    verdict = await analyzeUrl(details.url);
+    verdict = await analyzeUrl(rawUrl);
     if (!verdict) return; // backend unreachable: fail open
     await putCachedVerdict(parsed, verdict);
   }
 
   if (!shouldInterstitial(verdict, settings.sensitivity)) return;
 
-  await chrome.tabs.update(details.tabId, { url: buildWarningUrl(details.url, verdict) });
+  // The user has since started a different navigation in this tab.
+  const latest = latestNavigation.get(tabId);
+  if (latest !== undefined && latest !== navigation) return;
+
+  const alreadyCommitted = committedUrl.get(tabId) === rawUrl;
+  await chrome.tabs.update(tabId, { url: buildWarningUrl(rawUrl, verdict, alreadyCommitted) });
+}
+
+chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
+  // frameId 0 = top-level frame. Subframes (iframes) navigate constantly
+  // and aren't the right surface for phishing UX.
+  if (details.frameId !== 0) return;
+  // Recorded before any await, and for every top-level navigation
+  // (including ones we don't analyze), so an older check can tell it has
+  // been superseded.
+  const navigation = ++navigationCounter;
+  latestNavigation.set(details.tabId, navigation);
+  await checkAndWarn(details.tabId, details.url, navigation);
+});
+
+// onBeforeNavigate only reports the address the navigation started with.
+// When the server redirects (a link shortener, a click-tracking link in
+// an email), the page that actually loads is a different address that was
+// never checked. Check it here, as part of the same user navigation.
+chrome.webNavigation.onCommitted.addListener(async (details) => {
+  if (details.frameId !== 0) return;
+  committedUrl.set(details.tabId, details.url);
+  if (!details.transitionQualifiers.includes("server_redirect")) return;
+  const navigation = latestNavigation.get(details.tabId) ?? ++navigationCounter;
+  latestNavigation.set(details.tabId, navigation);
+  await checkAndWarn(details.tabId, details.url, navigation);
 });
 
 // ---------- Toolbar alert ----------
@@ -164,6 +216,8 @@ chrome.webNavigation.onCommitted.addListener(async (details) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  latestNavigation.delete(tabId);
+  committedUrl.delete(tabId);
   void chrome.storage.session.remove([alertKey(tabId), `${EXPLAIN_CONTEXT_KEY_PREFIX}${tabId}`]);
 });
 

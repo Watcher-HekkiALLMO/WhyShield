@@ -1,4 +1,4 @@
-import { isIpHost, isLocalHost } from "./heuristics/domain";
+import { isIpHost, isLocalHost, registrableDomain } from "./heuristics/domain";
 import type { NormalizedUrl } from "./heuristics/normalize";
 
 // Server-side look at the page behind a link.
@@ -14,12 +14,15 @@ import type { NormalizedUrl } from "./heuristics/normalize";
 //
 // Safety rules for the request we make:
 //   - Query string and fragment are dropped, and a path that looks like
-//     it carries a one-time token is replaced by the site's front page.
+//     it carries a one-time token, or contains an action word (reset,
+//     confirm, unsubscribe, login, ...), is replaced by the site's front
+//     page.
 //     Password-reset, sign-in, confirm and unsubscribe links must never
 //     be "clicked" by us on the user's behalf.
 //   - GET only, http/https only, default ports only, no credentials.
-//   - Never a local or private address, on the first request or on any
-//     redirect hop.
+//   - Every redirect hop goes through the same rules as the first
+//     request: a redirect cannot steer us to a local or private address,
+//     nor hand us a query string or one-time path to open.
 //   - Bounded: a few hops, a few seconds, a capped number of bytes.
 //
 // What comes back is untrusted text written by whoever runs the page. It
@@ -52,16 +55,30 @@ export interface PageEvidence {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-// A path segment that looks machine-generated: long and mixing letters
-// with digits, or very long. "reset/8f3a9c0e1b7d4a6f9c2e" yes,
-// "products/blue-running-shoes" no.
+// A path segment that looks machine-generated or personal rather than
+// like a page name. "reset/8f3a9c0e1b7d4a6f9c2e", "u/Zx81QpLm42Ab",
+// "order/123456789" and "for/dana@example.com" yes;
+// "products/blue-running-shoes" no. Errs towards yes: a wrong yes only
+// means we look at the front page instead.
 function looksLikeToken(segment: string): boolean {
   if (segment.length >= 40) return true;
-  if (segment.length < 16) return false;
+  if (segment.includes("@") || /%40/i.test(segment)) return true;
+  if (/^\d{9,}$/.test(segment)) return true;
   const digits = (segment.match(/\d/g) ?? []).length;
   const letters = (segment.match(/[a-z]/gi) ?? []).length;
-  return digits >= 4 && letters >= 4;
+  if (segment.length >= 16 && digits >= 4 && letters >= 4) return true;
+  // One unbroken run (no word separators) with digits or MiXed case.
+  if (segment.length >= 12 && !/[-_.~+]/.test(segment)) {
+    const mixedCase = /[a-z]/.test(segment) && /[A-Z]/.test(segment);
+    return (digits > 0 && letters > 0) || mixedCase;
+  }
+  return false;
 }
+
+// Path words that mark a link as doing something when opened, whatever
+// the token after them looks like ("/confirm/AbC123", "/unsubscribe/42").
+const ACTION_PATH_WORD =
+  /(^|[^a-z])(reset|verify|verification|confirm|confirmation|unsubscribe|optout|opt-out|activate|activation|invite|invitation|accept|magic|token|auth|oauth|sso|callback|login|signin|sign-in|logout|signout|approve|authorize|redeem|download|delete|cancel|click|track)([^a-z]|$)/i;
 
 // The address we are willing to request for this link, or null if we
 // shouldn't request anything at all.
@@ -73,7 +90,10 @@ export function probeTarget(url: URL): { href: string; frontPageOnly: boolean } 
   if (isIpHost(host) || isLocalHost(host)) return null;
 
   const segments = url.pathname.split("/").filter((s) => s.length > 0);
-  const frontPageOnly = url.pathname.length > 200 || segments.some(looksLikeToken);
+  const frontPageOnly =
+    url.pathname.length > 200 ||
+    segments.some(looksLikeToken) ||
+    ACTION_PATH_WORD.test(url.pathname);
   const path = frontPageOnly ? "/" : url.pathname;
   return { href: `${url.protocol}//${url.host}${path}`, frontPageOnly };
 }
@@ -90,6 +110,7 @@ export async function inspectPage(
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   const chain: string[] = [];
   let current = first.href;
+  let frontPageOnly = first.frontPageOnly;
 
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -106,12 +127,12 @@ export async function inspectPage(
       const location = res.headers.get("Location");
       if (res.status >= 300 && res.status < 400 && location) {
         await res.body?.cancel();
-        // The site chose this destination, so its path and query are
-        // kept — but it still has to be a public http(s) address.
-        const next = new URL(location, current);
-        if (next.protocol !== "http:" && next.protocol !== "https:") return null;
-        const nextHost = next.hostname.toLowerCase();
-        if (next.port !== "" || isIpHost(nextHost) || isLocalHost(nextHost)) return null;
+        // A redirect target gets exactly the treatment the first address
+        // got: public http(s) only, no query string, and the front page
+        // instead of anything that looks like a one-time link.
+        const next = probeTarget(new URL(location, current));
+        if (!next) return null;
+        frontPageOnly ||= next.frontPageOnly;
         current = next.href;
         continue;
       }
@@ -122,7 +143,7 @@ export async function inspectPage(
 
       return {
         requestedUrl: first.href,
-        probedFrontPageOnly: first.frontPageOnly,
+        probedFrontPageOnly: frontPageOnly,
         redirectChain: chain,
         finalHost: here.hostname.toLowerCase(),
         status: res.status,
@@ -166,11 +187,14 @@ export function summariseHtml(
 
   const hasPasswordField = /<input\b[^>]*\btype\s*=\s*["']?password\b/i.test(html);
 
+  const pageSite = registrableDomain(pageUrl.hostname.toLowerCase());
   const formHosts = new Set<string>();
   for (const m of html.matchAll(/<form\b[^>]*\baction\s*=\s*["']?([^"'\s>]+)/gi)) {
     try {
+      // Another site, not another host of the same one: a form on
+      // www.example.com posting to login.example.com is ordinary.
       const host = new URL(m[1]!, pageUrl).hostname.toLowerCase();
-      if (host !== pageUrl.hostname.toLowerCase()) formHosts.add(host);
+      if (registrableDomain(host) !== pageSite) formHosts.add(host);
     } catch {
       // unparseable action: ignore
     }
@@ -192,10 +216,15 @@ export function summariseHtml(
 }
 
 function clean(s: string): string {
-  return s
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&[a-z#0-9]+;/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    s
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&[a-z#0-9]+;/gi, " ")
+      // No angle brackets survive: this text is quoted to the model inside
+      // a <page> block and must not be able to close it.
+      .replace(/[<>]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }

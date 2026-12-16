@@ -86,8 +86,12 @@ you can turn off. It is written to match the code, and the code is open source a
 <li>To check a website, WhyShield sends that page's web address to the WhyShield server.</li>
 <li>To check an email in Gmail, it sends the sender, the subject, the text of the message,
 and the links inside it.</li>
-<li>The server runs its own checks first. When those are not conclusive, it passes the same
-content to Anthropic's Claude API for a verdict. When you click <b>Explain why</b>, it passes
+<li>Well-known sites and addresses on your own network are cleared on your machine and sent
+nowhere.</li>
+<li>The server runs its own checks first. When those are not conclusive for a website, it
+requests the public page itself (without your cookies or identity) and passes the address and
+a short summary of that page to Anthropic's Claude API for a verdict. For an email it passes
+the same content you sent. When you click <b>Explain why</b>, it passes
 the content to Claude for an explanation.</li>
 <li>The server stores only verdicts ("safe", "suspicious", or "malicious" with the reasons),
 under a one-way hash, for 24 hours. It does not store the full page address, the subject, the
@@ -134,8 +138,9 @@ address.</p>
 <li>It carries none of your cookies, logins, or identity. The site sees a visit from
 Cloudflare, identified as <code>WhyShield-LinkCheck</code>, not from you.</li>
 <li>The query string is dropped before the request, and if the path looks like it carries a
-one-time code (a password-reset, sign-in, confirm or unsubscribe link), only the site's front
-page is requested. The server never "clicks" such a link for you.</li>
+one-time code or names an action (a password-reset, sign-in, confirm, unsubscribe or similar
+link), only the site's front page is requested, so that the server does not "click" such a
+link for you. This is a best-effort rule based on how the address looks.</li>
 <li>It is never made for links inside emails you merely open, only for a page you actually
 navigate to.</li>
 <li>The page summary is used for that one verdict and discarded. It is not stored or
@@ -192,15 +197,21 @@ caches, or logs it. See <b>Bring your own key</b> below.</p>
 runs rule-based checks first (look-alike domains, suspicious endings, IP-address hosts,
 punycode, urgency wording, sender spoofing, and similar). If those are conclusive, no AI
 service is involved at all.</li>
-<li><b>Anthropic.</b> When the rules are not conclusive, the server sends the address or the
-email fields to Anthropic's Claude API for a verdict. When you ask for an explanation, it
-sends them to Claude again. Anthropic processes that content under its own
+<li><b>Anthropic.</b> When the rules are not conclusive, the server sends Anthropic's Claude
+API the email fields, or the web address together with the summary of the page described above
+(redirect hosts, title, whether it asks for a password, where its forms post, the start of its
+visible text), for a verdict. When you ask for an explanation, it sends the address or email
+fields, the verdict, and the short finding shown on the warning to Claude again. Anthropic processes that content under its own
 <a href="https://www.anthropic.com/legal/privacy">privacy policy</a> and states that content
 sent through its API is not used to train its models. WhyShield sends Anthropic no identifier
 for you: not the install id, nothing but the content being checked.</li>
 <li><b>Cloudflare.</b> Cloudflare hosts the server and, like any host, sees your connection
 details (such as your IP address) while a request is in flight. The WhyShield worker has
 request logging turned off and writes no logs of its own.</li>
+<li><b>The site being checked.</b> When the server looks at a page (see "The server's own look
+at the page"), that site, and any site it redirects to, receives an ordinary anonymous request
+from Cloudflare for that address, without its query string. It learns that WhyShield checked
+the address, not who asked.</li>
 </ol>
 <p>No one else. WhyShield does not query Google Safe Browsing, urlscan.io, PhishTank, or any
 other third-party reputation service. There is no analytics, no crash reporting, and no
@@ -212,8 +223,10 @@ advertising network.</p>
 <table>
 <tr><th>What</th><th>Keyed by</th><th>Kept for</th></tr>
 <tr><td>A verdict for a web page: verdict, confidence, reason codes, and a one-sentence
-explanation. The reasons and explanation may name the host (for example "paypa1.com looks one
-character off from paypal"). The full address with its path and query string is not stored.</td>
+explanation. The reasons and explanation may name the host (for example "paypa1.com is spelled
+almost exactly like paypal.com") and, when the server looked at the page, may describe what
+was publicly on it (for example that it shows a sign-in form under another company's name).
+The full address with its path and query string is not stored.</td>
 <td>A SHA-256 hash of the host and path</td><td>24 hours</td></tr>
 <tr><td>A verdict for an email: the same shape. The reasons may name the sender's address or
 domain and the specific link that was flagged. The subject and the message text are not
@@ -252,7 +265,8 @@ visitor would, never what is on your screen.)</li>
 <li>It never reads passwords, form fields, cookies, or your browsing history. It sees
 navigations as they happen; it does not open your history.</li>
 <li>It never stores full page addresses, subjects, or message text on the server. A stored
-verdict can name the host, sender, or link it is about, and nothing more.</li>
+verdict can name the host, sender, or link it is about and briefly describe what a public page
+showed, and nothing more.</li>
 <li>It never sells data, shares it with advertisers, or uses it for anything other than
 returning the verdict and the explanation you asked for.</li>
 <li>It never creates an account, signs you in anywhere, or links anything to your Google
@@ -324,8 +338,9 @@ says it does. The idea is that after a few warnings you start spotting these you
 
 <h2>How it works</h2>
 <ul>
-<li>Before a page loads, the address is checked for look-alike domains, suspicious endings,
-raw IP addresses, and punycode tricks.</li>
+<li>Well-known sites are recognised on your machine and left alone. For other pages the
+address is checked for look-alike domains, suspicious endings, raw IP addresses, and punycode
+tricks, and when that does not settle it the server looks at the public page itself.</li>
 <li>In Gmail, the message you open is checked for a sender name that doesn't match the
 address, urgency wording, requests for passwords or payment details, and links to look-alike
 sites.</li>

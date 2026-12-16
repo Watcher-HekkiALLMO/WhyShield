@@ -59,7 +59,7 @@ With both terminals running and the extension loaded:
 
 ### Verifying the bypass scope
 
-Click Continue Anyway → you land on `paypa1.com`. Reload → no warning (bypass active). Now navigate to `login.paypa1.com` — the warning still appears, because **bypasses are by exact host and subdomains do NOT inherit**. This is intentional; phishing kits often serve different surfaces under different subdomains.
+Click Continue Anyway → you land on `paypa1.com`. Reload → no warning (bypass active). Now navigate to `login.paypa1.com` — the warning still appears, because **bypasses are by host (a leading `www.` aside) and subdomains do NOT inherit**. This is intentional; phishing kits often serve different surfaces under different subdomains.
 
 To clear a bypass manually: `chrome://extensions` → WhyShield → **Service worker** → **Application** tab → **Storage** → **Extension Storage** → **Local** → delete the `bypass:paypa1.com` row. Or just wait an hour.
 
@@ -115,7 +115,7 @@ Open it by clicking the WhyShield toolbar icon (when no warning is showing), by 
 | Warn about look-alike websites | on | sync | Off = the background worker ignores navigations entirely. |
 | Warn about suspicious emails in Gmail | on | sync | Off = the Gmail observer is never attached. Turning it on with Gmail open starts it without a reload. |
 | Sensitivity | 0.70 | sync | Threshold for "suspicious" verdicts. 0.5 = more warnings, 0.9 = fewer. "Malicious" always warns. |
-| Trusted sites | empty | sync | One host per line, exact match, no subdomain inheritance. Skips analysis entirely. URL-only: emails are always checked because senders can be faked. |
+| Trusted sites | empty | sync | One host per line, matched with or without a leading `www.`, no other subdomain inheritance. Skips analysis entirely. URL-only: emails are always checked because senders can be faked. |
 | Backend address | production build: `https://whyshield-backend.knower.workers.dev`; dev build: `http://localhost:8787` | sync | Chosen by Vite mode at build time (`pnpm build` vs `pnpm dev`). Must be `https://`, or `http://` to localhost only, or the save is refused. |
 | Your own Anthropic API key | empty | **local only** | Sent as `X-WhyShield-API-Key` on every backend request; the backend uses it for that request's Claude calls. Never synced, never logged. |
 

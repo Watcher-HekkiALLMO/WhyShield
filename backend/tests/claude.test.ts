@@ -72,6 +72,20 @@ describe("classifyWithClaude — a warning needs something concrete behind it", 
     expect(v.confidence).toBe(0.9);
   });
 
+  it("lets a flag through when the page title names a brand it isn't hosted by", async () => {
+    modelSays("malicious", 0.9);
+    const page = { ...plainPage, title: "PayPal - confirm your card" };
+    const v = await classifyWithClaude({ ...base, page });
+    expect(v.verdict).toBe("malicious");
+    expect(v.confidence).toBe(0.9);
+  });
+
+  it("reads a verdict the model wrapped in prose", async () => {
+    reply.text = 'Here you go: {"verdict":"safe","confidence":0.9,"explanation":"Fine."} Thanks!';
+    const v = await classifyWithClaude(base);
+    expect(v.reasons.at(-1)?.code).toBe("model-cleared");
+  });
+
   it("lets a flag through when the pre-filter raised a signal", async () => {
     modelSays("suspicious", 0.8);
     const v = await classifyWithClaude({

@@ -36,9 +36,40 @@ describe("detectTyposquat", () => {
     expect(hit?.reason.detail).toBe("paypal.com");
   });
 
-  it("flags a transposition of a brand", () => {
-    const hit = detectTyposquat(n("https://paypla.com/"));
-    expect(hit?.reason.code).toBe("typosquat-of-brand");
+  it("treats a one-typo neighbour as a hint, never a verdict", () => {
+    // paypla.com is one slip from paypal.com, but so are papal.com,
+    // discard.com and twister.com from other brands. Only the model,
+    // with the page in front of it, can tell them apart.
+    for (const url of ["https://paypla.com/", "https://paypall.com/"]) {
+      const hit = detectTyposquat(n(url));
+      expect(hit?.reason.code, url).toBe("near-brand-name");
+      expect(hit?.conclusive, url).toBe(false);
+    }
+  });
+
+  it("flags a deceptive spelling in any label or hyphen part", () => {
+    for (const url of [
+      "https://paypa1.com/",
+      "https://app1e.com/",
+      "https://paypa1.evil-host.com/",
+      "https://secure-paypa1.com/",
+      "https://paypa1.com.ng/",
+      "https://arnazon.com/",
+    ]) {
+      const hit = detectTyposquat(n(url));
+      expect(hit?.reason.code, url).toBe("typosquat-of-brand");
+      expect(hit?.conclusive, url).toBe(true);
+    }
+  });
+
+  it("does not flag short look-alikes that are ordinary names", () => {
+    // "dh1" is a Durham postcode; three letters prove nothing.
+    expect(detectTyposquat(n("https://dh1-lettings.co.uk/"))).toBeNull();
+    expect(detectTyposquat(n("https://dh1.co.uk/"))?.conclusive ?? false).toBe(false);
+  });
+
+  it("does not raise a hint for a brand's own name on a country ending", () => {
+    expect(detectTyposquat(n("https://www.amazon.nl/"))).toBeNull();
   });
 
   it("ignores legitimate paypal.com", () => {

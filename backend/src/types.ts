@@ -62,6 +62,13 @@ export interface ExplainUrlRequest {
   verdict: Verdict;
   confidence: number;
   reasons: Reason[];
+  // The one-or-two-sentence explanation shown on the warning page. A
+  // verdict can rest on what the page contained (a password form posing
+  // as a brand) rather than on the address, and the reason codes alone
+  // don't say that; without this the longer explanation would have to
+  // invent an address-based reason. Optional: older extension builds
+  // don't send it.
+  summary?: string;
 }
 
 // Optional auth hints the extension can pass through if it managed to read

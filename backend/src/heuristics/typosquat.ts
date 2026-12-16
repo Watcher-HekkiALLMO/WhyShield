@@ -54,24 +54,35 @@ const BRANDS = BRAND_DOMAINS.map((domain) => {
   return { domain, name, suffix };
 });
 
-// Names shorter than this are too easy to land next to by accident:
-// ubs.com is not a fake ups.com, usa.gov is not a fake ssa.gov, and
-// xe.com is not a fake x.com. For those we only accept a character
-// swap that is visually deceptive (see lookalikeForms).
-const MIN_NAME_FOR_EDIT_DISTANCE = 6;
+// Short brand names are too easy to land next to by accident: ubs.com is
+// not a fake ups.com, usa.gov is not a fake ssa.gov, xe.com is not a fake
+// x.com, and "dh1" is a Durham postcode, not a fake DHL. So:
+//   - plain one-typo matching needs a name of at least 5 letters;
+//   - a visually deceptive swap of a name under 5 letters is only a hint.
 const MIN_NAME_FOR_NEAR_MISS = 5;
+const MIN_NAME_FOR_CONCLUSIVE_LOOKALIKE = 5;
 const MIN_NAME_FOR_LOOKALIKE = 3;
 
 // Digit and letter-pair swaps that read as another letter at a glance.
-// "1" is ambiguous (l or i), so both readings are produced.
+// "1" is ambiguous (l or i), so every reading is produced.
 function lookalikeForms(name: string): string[] {
   const base = name
     .replace(/0/g, "o")
     .replace(/3/g, "e")
+    .replace(/4/g, "a")
     .replace(/5/g, "s")
     .replace(/rn/g, "m")
     .replace(/vv/g, "w");
-  return base.includes("1") ? [base.replace(/1/g, "l"), base.replace(/1/g, "i")] : [base];
+  let forms = [base];
+  // Expand each "1" both ways; capped so a string of 1s can't blow up.
+  for (let i = 0; i < base.length && forms.length <= 16; i++) {
+    if (base[i] !== "1") continue;
+    forms = forms.flatMap((f) => [
+      `${f.slice(0, i)}l${f.slice(i + 1)}`,
+      `${f.slice(0, i)}i${f.slice(i + 1)}`,
+    ]);
+  }
+  return forms;
 }
 
 // Does `name` read as `brandName` without being it? True for "paypa1",
@@ -85,15 +96,17 @@ function isVisualLookalike(name: string, brandName: string, changedByFolding: bo
 
 // Detect a host dressed up as one of our protected brands.
 //
-// Conclusive:
-//   - a visually deceptive spelling of a brand name, on any ending and
-//     also as one hyphen-separated part ("paypa1.com", "amaz0n-help.top",
-//     Cyrillic "pаypal.com");
-//   - one typo away from a longer brand name on the brand's own ending,
-//     keeping the first letter ("paypall.com", "paypla.com").
-// Near miss (a hint for the model, never a warning by itself):
-//   - one typo away in any other case where the name is long enough to
-//     mean something.
+// Conclusive — the only finding strong enough to warn by itself:
+//   - a visually deceptive spelling of a brand name of 5+ letters, in any
+//     label of the host and also as one hyphen-separated part of a label
+//     ("paypa1.com", "amaz0n-help.top", "paypa1.evil.com", Cyrillic
+//     "pаypal.com").
+// Hints for the model, never a warning by themselves:
+//   - one typo away from a brand on the brand's own ending
+//     ("paypall.com" — but equally papal.com, discard.com, twister.com,
+//     finance.com, which is why this is not conclusive);
+//   - a deceptive spelling of a short brand name ("3bay.com");
+//   - a brand's exact name inside somebody else's host.
 // Never fires for the brand's real domain or for a known site.
 export function detectTyposquat(n: NormalizedUrl): TyposquatHit | null {
   const rawHost = stripWww(n.host);
@@ -106,46 +119,68 @@ export function detectTyposquat(n: NormalizedUrl): TyposquatHit | null {
 
   const reg = registrableDomain(folded);
   const [name, suffix] = splitRegistrable(reg);
-  const parts = name.split("-");
+  // Every label left of the ending, and every hyphen-separated part of
+  // each: "paypa1.evil.com" and "secure-paypa1.com" both expose "paypa1".
+  const hostLabels = folded.slice(0, folded.length - suffix.length - 1).split(".");
+  const pieces = new Set(hostLabels.flatMap((label) => [label, ...label.split("-")]));
 
+  let shortLookalike: string | null = null;
   for (const brand of BRANDS) {
-    for (const part of parts) {
-      if (isVisualLookalike(part, brand.name, changedByFolding)) {
-        return hit(brand.domain, 0.95, true);
+    for (const piece of pieces) {
+      if (!isVisualLookalike(piece, brand.name, changedByFolding)) continue;
+      if (brand.name.length >= MIN_NAME_FOR_CONCLUSIVE_LOOKALIKE) {
+        return hit("typosquat-of-brand", brand.domain, 0.95, true);
       }
+      // Only when it is the site's whole name; "dh1-lettings.co.uk" and
+      // "up5.example.com" are nothing.
+      if (piece === name) shortLookalike ??= brand.domain;
     }
   }
+  if (shortLookalike) return hit("near-brand-name", shortLookalike, 0.5, false);
 
   for (const brand of BRANDS) {
     if (suffix !== brand.suffix) continue;
     if (brand.name.length < MIN_NAME_FOR_NEAR_MISS) continue;
-    if (editDistance(name, brand.name) !== 1) continue;
-    const strong = brand.name.length >= MIN_NAME_FOR_EDIT_DISTANCE && name[0] === brand.name[0];
-    return strong ? hit(brand.domain, 0.9, true) : hit(brand.domain, 0.5, false);
+    if (editDistance(name, brand.name) === 1) {
+      return hit("near-brand-name", brand.domain, 0.5, false);
+    }
   }
 
-  // A brand's exact name sitting inside somebody else's domain
-  // ("paypal-secure-login.com", "paypal.com.account-check.xyz"). Common
-  // in phishing, but also in fan sites, resellers and plain English
-  // ("target-marketing.com"), so it is only ever a hint.
-  const labels = new Set([...folded.split(".").slice(0, -1), ...parts]);
+  // A brand's exact name sitting inside somebody else's host
+  // ("paypal-secure-login.com", "paypal.com.account-check.xyz",
+  // "microsoft-login.web.app"). Common in phishing, but also in fan
+  // sites, resellers and plain English ("target-marketing.com"), so it is
+  // only ever a hint. Not raised when the brand name IS the site's whole
+  // name on another ending ("amazon.nl", "paypal.co.uk"): those are
+  // almost always the brand's own country sites.
   for (const brand of BRANDS) {
     if (brand.name.length < MIN_NAME_FOR_NEAR_MISS) continue;
-    if (labels.has(brand.name)) {
-      return {
-        reason: { code: "brand-name-in-host", detail: brand.domain },
-        confidence: 0.5,
-        conclusive: false,
-      };
-    }
+    if (name === brand.name) continue;
+    if (pieces.has(brand.name)) return hit("brand-name-in-host", brand.domain, 0.5, false);
   }
   return null;
 }
 
-function hit(brand: string, confidence: number, conclusive: boolean): TyposquatHit {
-  return {
-    reason: { code: conclusive ? "typosquat-of-brand" : "near-brand-name", detail: brand },
-    confidence,
-    conclusive,
-  };
+function hit(
+  code: "typosquat-of-brand" | "near-brand-name" | "brand-name-in-host",
+  brand: string,
+  confidence: number,
+  conclusive: boolean,
+): TyposquatHit {
+  return { reason: { code, detail: brand }, confidence, conclusive };
+}
+
+// Does free text (a page title) name one of our protected brands, while
+// `host` is not that brand's own site? Returns the brand's domain. Whole
+// words only, and only names long enough not to be everyday fragments.
+export function brandNamedIn(text: string, host: string): string | null {
+  const words = new Set(text.toLowerCase().split(/[^a-z0-9]+/));
+  const reg = registrableDomain(stripWww(host));
+  for (const brand of BRANDS) {
+    if (brand.name.length < MIN_NAME_FOR_NEAR_MISS) continue;
+    if (!words.has(brand.name)) continue;
+    if (reg === brand.domain || splitRegistrable(reg)[0] === brand.name) continue;
+    return brand.domain;
+  }
+  return null;
 }

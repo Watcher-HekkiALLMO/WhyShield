@@ -53,6 +53,23 @@ describe("runHeuristics — legitimate sites are cleared without the model", () 
     expect(isKnownDomain("evil.blogspot.com")).toBe(false);
   });
 
+  it("does not clear link shorteners or hosted-content hosts", () => {
+    for (const url of [
+      "https://bit.ly/3xYz",
+      "https://t.co/abc",
+      "https://storage.googleapis.com/bucket/login.html",
+      "https://forms.office.com/r/abc",
+    ]) {
+      expect(run(url).conclusive, url).toBe(false);
+    }
+  });
+
+  it("clears official government endings", () => {
+    for (const url of ["https://www2.ed.gov/", "https://www.tax.service.gov.uk/"]) {
+      expect(run(url).response?.verdict, url).toBe("safe");
+    }
+  });
+
   it("leaves an unknown site for the model with no hints (the model defaults to safe)", () => {
     const v = run("https://www.millerplumbing.net/contact");
     expect(v.conclusive).toBe(false);

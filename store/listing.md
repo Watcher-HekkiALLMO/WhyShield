@@ -49,7 +49,7 @@ Most security tools block silently. WhyShield teaches. Every warning has an "Exp
 
 WHAT IT CHECKS
 
-Websites. Before a page loads, WhyShield checks its address for look-alike domains (paypa1.com instead of paypal.com), suspicious endings, raw IP addresses, and punycode tricks that make foreign characters look like Latin letters. If something looks off you see a warning page instead of the site, with Explain why, Go back, and Continue anyway.
+Websites. WhyShield recognises well-known sites and leaves them alone. For anything else it checks the address for look-alike domains (paypa1.com instead of paypal.com), suspicious endings, raw IP addresses, and punycode tricks that make foreign characters look like Latin letters, and when the address alone does not settle it, it looks at the page itself for signs that it is posing as someone else. A warning always rests on something it actually found. If something is off you see a warning page instead of the site, with Explain why, Go back, and Continue anyway.
 
 Gmail. When you open an email in Gmail on the web, WhyShield looks at the sender, the subject, the message text, and the links inside it. If the message shows signs of phishing (a sender name that doesn't match the address, urgency language, a request for your password or payment details, a link to a look-alike site) a banner appears above the message with Explain why, Mark as safe, and Dismiss.
 
@@ -58,7 +58,7 @@ Both checks start with rule-based heuristics. When those aren't conclusive, the 
 WHAT LEAVES YOUR BROWSER
 
 Plain statement, because this is a security tool and you should know:
-- To check a website, the address of the page is sent to the WhyShield server (a Cloudflare Worker run by the developer).
+- Well-known sites and addresses on your own network are recognised on your machine and sent nowhere. To check any other website, the address of the page is sent to the WhyShield server (a Cloudflare Worker run by the developer), which may request that public page itself, without your cookies or identity, to see what is on it.
 - To check an email, the sender, subject, message text, and links of the message you opened are sent to the same server. Nothing from other messages, attachments, recipients, or your Sent and Drafts folders.
 - The server may pass that content to Anthropic's Claude API to form a verdict or write the explanation.
 - The server stores only verdicts, under a one-way hash, for 24 hours. A verdict's reasons may name the host, sender, or link it flagged; the full address, subject, and message text are never stored, and the server keeps no logs.

@@ -1,7 +1,14 @@
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
-import { cacheKeyForEmail, cacheKeyForUrl, getCachedVerdict, putCachedVerdict } from "./cache";
+import {
+  SHORT_CACHE_TTL_SECONDS,
+  cacheKeyForEmail,
+  cacheKeyForUrl,
+  getCachedVerdict,
+  putCachedVerdict,
+  wasJudgedByModel,
+} from "./cache";
 import { classifyWithClaude } from "./claude";
 import { classifyEmailWithClaude } from "./email-claude";
 import {
@@ -158,7 +165,14 @@ app.post("/analyze/url", async (c) => {
     if (key.byok && isAnthropicAuthError(e)) return c.json(BYOK_REJECTED_BODY, 401);
     throw e;
   }
-  await putCachedVerdict(c.env.VERDICT_CACHE, cacheKey, claudeVerdict);
+  if (wasJudgedByModel(claudeVerdict)) {
+    await putCachedVerdict(
+      c.env.VERDICT_CACHE,
+      cacheKey,
+      claudeVerdict,
+      page ? undefined : SHORT_CACHE_TTL_SECONDS,
+    );
+  }
   return c.json(claudeVerdict);
 });
 
@@ -195,7 +209,9 @@ app.post("/analyze/email", async (c) => {
     if (key.byok && isAnthropicAuthError(e)) return c.json(BYOK_REJECTED_BODY, 401);
     throw e;
   }
-  await putCachedVerdict(c.env.VERDICT_CACHE, cacheKey, claudeVerdict);
+  if (wasJudgedByModel(claudeVerdict)) {
+    await putCachedVerdict(c.env.VERDICT_CACHE, cacheKey, claudeVerdict);
+  }
   return c.json(claudeVerdict);
 });
 

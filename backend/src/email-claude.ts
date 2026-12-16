@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { parseModelJson } from "./model-json";
 import type { AnalyzeEmailRequest, AnalyzeResponse, Reason } from "./types";
 
 // Cheap pre-filter for inconclusive emails. Mirrors claude.ts (URL
@@ -114,14 +115,15 @@ export async function classifyEmailWithClaude(input: ClaudeEmailInput): Promise<
     return fallbackInconclusive(input.heuristicHints);
   }
 
-  let parsed: ClaudeOutput;
-  try {
-    parsed = JSON.parse(stripCodeFence(textBlock.text)) as ClaudeOutput;
-  } catch {
-    return fallbackInconclusive(input.heuristicHints);
-  }
-
-  if (!parsed || !VERDICTS.has(parsed.verdict) || typeof parsed.explanation !== "string") {
+  const parsed = parseModelJson(textBlock.text) as ClaudeOutput | null;
+  // An empty explanation is unusable too: the warning page would have
+  // nothing to show.
+  if (
+    !parsed ||
+    !VERDICTS.has(parsed.verdict) ||
+    typeof parsed.explanation !== "string" ||
+    parsed.explanation.trim() === ""
+  ) {
     return fallbackInconclusive(input.heuristicHints);
   }
 
@@ -156,13 +158,6 @@ function clamp01(n: unknown): number {
   const x = typeof n === "number" ? n : Number(n);
   if (!Number.isFinite(x)) return 0.5;
   return Math.max(0, Math.min(1, x));
-}
-
-function stripCodeFence(s: string): string {
-  return s
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
 }
 
 // Re-exported for tests so they can grep tone rules without importing

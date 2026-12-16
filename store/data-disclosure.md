@@ -49,7 +49,7 @@ The form lists data categories. Tick these:
 | Location | No | The backend never asks for or stores location. Cloudflare sees the connection's IP address in transit, as any host does; the worker keeps no logs. |
 | Web history | **Yes** | The address of a top-level navigation is sent to the backend for a verdict, unless it is cleared on the machine first (built-in list of well-known sites, local addresses, the user's Trusted sites). For an address it cannot settle, the backend also fetches the public page itself, without any user cookies or identity, to look for a password prompt or a brand it is imitating (`chrome.webNavigation.onBeforeNavigate` in `extension/src/background/index.ts`, `POST /analyze/url`). The backend stores only a hashed-key verdict for 24 hours; the verdict's reasons may name the host, never the full address. |
 | User activity | No | No clicks, scrolls, keystrokes, or usage telemetry. The random install id counts requests per hour on the server and is not linked to a person. |
-| Website content | **Yes** | Text and links of Gmail messages (see personal communications). No content is read from any other site. |
+| Website content | **Yes** | Text and links of Gmail messages (see personal communications). The extension reads no content from any other site. For an address it cannot settle, the backend itself requests the public page (anonymously, from Cloudflare) and summarises it for the verdict; that summary is not stored. |
 
 ### Certifications
 

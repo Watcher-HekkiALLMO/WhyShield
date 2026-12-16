@@ -13,11 +13,10 @@ import { detectReplyToMismatch } from "./reply-to";
 
 // Run every email heuristic. If any conclusive signal fires, return a
 // fully-formed malicious response immediately and skip Haiku. If nothing
-// fires at all AND the email is from a well-known sender linking only to
-// well-known sites, return a fully-formed safe response and skip Haiku
-// too: asking a model to second-guess an ordinary receipt or newsletter
-// is how those got flagged. Otherwise collect the inconclusive reasons
-// for Haiku to weigh.
+// fires at all AND the email verifiably comes from a well-known sender
+// (DMARC passed) linking only to well-known sites, return a fully-formed
+// safe response and skip Haiku too. Otherwise collect the inconclusive
+// reasons for Haiku to weigh.
 //
 // Order matters: link analysis runs first because (a) typosquatted links
 // are the cleanest possible phishing signal, and (b) it short-circuits
@@ -80,14 +79,14 @@ export function runEmailHeuristics(input: AnalyzeEmailRequest): EmailHeuristicVe
   }
 
   // Conclusive (b): the display name claims a regulated brand from an
-  // unrelated address AND something else agrees — the message pressures
-  // or asks for credentials, or it was sent from a free mail account
-  // (banks don't write from gmail.com). The name mismatch alone is only a
-  // hint: "Chase Miller" is a person and "via Google Docs" is a share.
+  // unrelated address AND the message itself agrees — it pressures the
+  // reader or asks for credentials. The name mismatch alone is only a
+  // hint, even from a free mail account: "Chase Miller" at gmail.com is a
+  // person, "Apple Valley HOA" at yahoo.com is a neighbourhood, and
+  // "Dana via Google Docs" is a share notice.
   const displaySpoof = detectDisplayMismatch(fromParsed);
   if (displaySpoof) {
-    const corroborated =
-      urgency !== null || cred !== null || FREE_EMAIL_PROVIDERS.has(fromParsed.host);
+    const corroborated = urgency !== null || cred !== null;
     if (corroborated) {
       return {
         conclusive: true,
@@ -128,14 +127,22 @@ function finishInconclusive(input: AnalyzeEmailRequest, reasons: Reason[]): Emai
   return { conclusive: false, response: null, inconclusiveReasons: reasons };
 }
 
-// A company's own domain (not a free mailbox anyone can open) and no
-// link that leaves the set of well-known sites. With no other signal,
-// that is an ordinary receipt, notification or newsletter.
+// A company's own domain (not a free mailbox anyone can open), proven by
+// a DMARC pass, and no web link that leaves the set of well-known sites.
+// With no other signal, that is an ordinary receipt, notification or
+// newsletter.
+//
+// The DMARC pass is essential: a From line is just text the sender typed,
+// so without it "from paypal.com" proves nothing. When the extension
+// can't supply that result, this never clears and the model decides.
 function isFromEstablishedSender(input: AnalyzeEmailRequest): boolean {
+  if (input.headerHints?.dmarcPass !== true) return false;
   const from = parseFromHeader(input.from);
   if (!from) return false;
   if (FREE_EMAIL_PROVIDERS.has(from.host) || !isKnownDomain(from.host)) return false;
   return input.links.every((link) => {
+    // mailto:, tel: and the like go nowhere on the web.
+    if (!/^https?:/i.test(link.trim())) return true;
     const n = normalizeUrl(link);
     return n !== null && isKnownDomain(n.host);
   });

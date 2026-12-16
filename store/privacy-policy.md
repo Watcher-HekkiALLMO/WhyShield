@@ -17,8 +17,13 @@ This page is also served at <https://whyshield-backend.knower.workers.dev/privac
   WhyShield server.
 - To check an email in Gmail, it sends the sender, the subject, the text of
   the message, and the links inside it.
-- The server runs its own checks first. When those are not conclusive, it
-  passes the same content to Anthropic's Claude API for a verdict. When you
+- Well-known sites and addresses on your own network are cleared on your
+  machine and sent nowhere.
+- The server runs its own checks first. When those are not conclusive for
+  a website, it requests the public page itself (without your cookies or
+  identity) and passes the address and a short summary of that page to
+  Anthropic's Claude API for a verdict. For an email it passes the same
+  content you sent. When you
   click **Explain why**, it passes the content to Claude for an explanation.
 - The server stores only verdicts ("safe", "suspicious", or "malicious"
   with the reasons), under a one-way hash, for 24 hours. It does not store
@@ -70,9 +75,10 @@ This request is made by the server, not by your browser:
   visit from Cloudflare, identified as `WhyShield-LinkCheck`, not from
   you.
 - The query string is dropped before the request, and if the path looks
-  like it carries a one-time code (a password-reset, sign-in, confirm or
-  unsubscribe link), only the site's front page is requested. The server
-  never "clicks" such a link for you.
+  like it carries a one-time code or names an action (a password-reset, sign-in,
+  confirm, unsubscribe or similar link), only the site's front page is
+  requested, so that the server does not "click" such a link for you.
+  This is a best-effort rule based on how the address looks.
 - It is never made for links inside emails you merely open, only for a
   page you actually navigate to.
 - The page summary is used for that one verdict and discarded. It is not
@@ -140,9 +146,13 @@ caches, or logs it. See **Bring your own key** below.
    suspicious endings, IP-address hosts, punycode, urgency wording,
    sender spoofing, and similar). If those are conclusive, no AI service
    is involved at all.
-2. **Anthropic.** When the rules are not conclusive, the server sends the
-   address or the email fields to Anthropic's Claude API for a verdict.
-   When you ask for an explanation, it sends them to Claude again.
+2. **Anthropic.** When the rules are not conclusive, the server sends
+   Anthropic's Claude API the email fields, or the web address together
+   with the summary of the page described above (redirect hosts, title,
+   whether it asks for a password, where its forms post, the start of its
+   visible text), for a verdict. When you ask for an explanation, it
+   sends the address or email fields, the verdict, and the short finding
+   shown on the warning to Claude again.
    Anthropic processes that content under its own privacy policy
    (<https://www.anthropic.com/legal/privacy>) and states that content
    sent through its API is not used to train its models. WhyShield sends
@@ -152,6 +162,12 @@ caches, or logs it. See **Bring your own key** below.
    your connection details (such as your IP address) while a request is in
    flight. The WhyShield worker has request logging turned off and writes
    no logs of its own.
+
+4. **The site being checked.** When the server looks at a page (see "The
+   server's own look at the page"), that site, and any site it redirects
+   to, receives an ordinary anonymous request from Cloudflare for that
+   address, without its query string. It learns that WhyShield checked
+   the address, not who asked.
 
 No one else. WhyShield does not query Google Safe Browsing, urlscan.io,
 PhishTank, or any other third-party reputation service. There is no
@@ -163,7 +179,7 @@ analytics, no crash reporting, and no advertising network.
 
 | What | Keyed by | Kept for |
 |---|---|---|
-| A verdict for a web page: verdict, confidence, reason codes, and a one-sentence explanation. The reasons and explanation may name the host (for example "paypa1.com looks one character off from paypal"). The full address with its path and query string is not stored. | A SHA-256 hash of the host and path | 24 hours |
+| A verdict for a web page: verdict, confidence, reason codes, and a one-sentence explanation. The reasons and explanation may name the host (for example "paypa1.com is spelled almost exactly like paypal.com") and, when the server looked at the page, may describe what was publicly on it (for example that it shows a sign-in form under another company's name). The full address with its path and query string is not stored. | A SHA-256 hash of the host and path | 24 hours |
 | A verdict for an email: the same shape. The reasons may name the sender's address or domain and the specific link that was flagged. The subject and the message text are not stored. | A SHA-256 hash of the sender, subject, text, and links | 24 hours |
 | A request counter | The install id and the current UTC hour | 2 hours |
 
@@ -200,7 +216,8 @@ Uninstalling the extension removes all of it.
   history.
 - It never stores full page addresses, subjects, or message text on the
   server. A stored verdict can name the host, sender, or link it is
-  about, and nothing more.
+  about and briefly describe what a public page showed, and nothing
+  more.
 - It never sells data, shares it with advertisers, or uses it for anything
   other than returning the verdict and the explanation you asked for.
 - It never creates an account, signs you in anywhere, or links anything to

@@ -1,4 +1,4 @@
-import type { ExplainContext, Reason, Verdict } from "../shared/types";
+import type { ExplainContext, Reason, ReasonCode, Verdict } from "../shared/types";
 
 interface WarningParams {
   url: string;
@@ -6,6 +6,8 @@ interface WarningParams {
   confidence: number;
   explanation: string;
   reasons: Reason[];
+  // How many history entries "Go back" has to step over (1 or 2).
+  back: number;
 }
 
 function parseParams(): WarningParams | null {
@@ -28,31 +30,34 @@ function parseParams(): WarningParams | null {
     confidence: Number(confidenceStr),
     explanation,
     reasons,
+    back: p.get("back") === "2" ? 2 : 1,
   };
 }
 
-// Pick the most informative human headline from the heuristic reasons.
-// Reasons are emitted in priority order by the backend, so reasons[0]
-// is the strongest signal we have for this verdict.
+// Pick the most informative human headline from the reasons.
+//
+// Not simply reasons[0]: for a model verdict the list starts with the
+// pre-filter's hints, and several of those are weak on their own (an
+// unusual ending is common on legitimate sites). Leading with one would
+// put the least convincing fact in the biggest type. So: the strongest
+// specific finding first, then the brand hints, then the general model
+// finding, and the weak hints only when nothing else is there.
 function headlineFor(reasons: Reason[]): string {
-  const r = reasons[0];
-  if (!r) return "This site might not be what it claims";
-  switch (r.code) {
-    case "typosquat-of-brand":
-      return r.detail
-        ? `This site might not be the real ${r.detail}`
-        : "This site might be impersonating a brand you know";
-    case "ip-as-host":
-      return "This link points to an IP address instead of a domain name";
-    case "punycode-host":
-      return "This site uses unusual characters in its address";
-    case "suspicious-tld":
-      return "This site uses a top-level domain often used by phishers";
-    case "model-flagged":
-      return "This site shows signs of a phishing page";
-    default:
-      return "This site might not be what it claims";
+  const find = (code: ReasonCode) => reasons.find((r) => r.code === code);
+
+  const typo = find("typosquat-of-brand");
+  if (typo) {
+    return typo.detail
+      ? `This site might not be the real ${typo.detail}`
+      : "This site might be impersonating a brand you know";
   }
+  const brand = find("near-brand-name") ?? find("brand-name-in-host");
+  if (brand?.detail) return `This site might not be the real ${brand.detail}`;
+  if (find("model-flagged")) return "This site shows signs of a phishing page";
+  if (find("ip-as-host")) return "This link points to an IP address instead of a domain name";
+  if (find("punycode-host")) return "This site uses unusual characters in its address";
+  if (find("suspicious-tld")) return "This site uses a top-level domain often used by phishers";
+  return "This site might not be what it claims";
 }
 
 // Edit distance, used only to find which host label the typosquat
@@ -139,6 +144,7 @@ function explainContext(params: WarningParams): ExplainContext {
     verdict: params.verdict,
     confidence: params.confidence,
     reasons: params.reasons,
+    summary: params.explanation,
   };
 }
 
@@ -163,9 +169,12 @@ async function onExplainWhy(params: WarningParams): Promise<void> {
   }
 }
 
-async function onGoBack(): Promise<void> {
-  if (window.history.length > 1) {
-    window.history.back();
+async function onGoBack(params: WarningParams): Promise<void> {
+  // `back` is 2 when the flagged page had already started loading and is
+  // the history entry right behind this one; stepping back just one
+  // would land on it and bring this warning straight back.
+  if (window.history.length > params.back) {
+    window.history.go(-params.back);
     return;
   }
   // No history (user typed the URL directly, or it was opened in a fresh
@@ -205,7 +214,7 @@ function render(params: WarningParams): void {
     void onExplainWhy(params);
   });
   document.getElementById("back-btn")!.addEventListener("click", () => {
-    void onGoBack();
+    void onGoBack(params);
   });
   document.getElementById("continue-btn")!.addEventListener("click", () => {
     void onContinue(params);

@@ -18,10 +18,10 @@ export const FALLBACK_TEXT =
 // than imported because the prompt reads as one cohesive piece of copy.
 export const SYSTEM_PROMPT = `You are the safety educator for a Chrome extension that helps everyday users understand when a website might not be what it claims.
 
-Your job: given a URL and the heuristic signals our pre-filter found, write a calm, plain-English educational explanation a non-technical user can read in under a minute. Address the user directly in second person.
+Your job: given a URL, the heuristic signals our pre-filter found, and (when present) the short finding already shown to the user, write a calm, plain-English educational explanation a non-technical user can read in under a minute. Address the user directly in second person.
 
 Structure (always 2-3 short paragraphs separated by a blank line):
-1. What is specifically off about THIS URL — point at the exact pattern (e.g. one letter different from the real brand, an unusual TLD, an IP-as-host) and explain it concretely.
+1. What is specifically off about THIS site — point at the exact pattern (e.g. one letter different from the real brand, an unusual TLD, an IP-as-host, a sign-in form on a page that is not the brand it shows) and explain it concretely. Stay consistent with the short finding: it may rest on what the page contained rather than on the address, so do not invent an address-based reason it does not support. Signals named near-brand-name, brand-name-in-host, suspicious-tld and punycode-host are weak and common on legitimate sites; mention one only as supporting detail.
 2. The wider pattern this represents and how to spot it elsewhere — what should the user look for in the future when they see a link like this?
 3. Optional one short sentence on what to do right now (close the tab, type the address yourself, etc.). Skip this paragraph if the first two cover it.
 
@@ -43,6 +43,9 @@ Verdict: ${input.verdict} (confidence ${input.confidence.toFixed(2)})
 Heuristic signals from our pre-filter:
 ${reasons || "(none)"}
 
+Short finding already shown to the user:
+${input.summary?.trim() || "(not provided)"}
+
 Write the explanation now, following the structure and tone rules in your instructions.`;
 }
 
@@ -61,6 +64,8 @@ export function validateExplainRequest(body: unknown): ExplainUrlRequest | null 
     verdict: b.verdict as ExplainUrlRequest["verdict"],
     confidence: b.confidence,
     reasons: b.reasons as Reason[],
+    // Capped: this is model-written text echoed back by the client.
+    summary: typeof b.summary === "string" ? b.summary.slice(0, 600) : undefined,
   };
 }
 

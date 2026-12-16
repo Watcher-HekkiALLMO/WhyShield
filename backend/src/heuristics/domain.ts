@@ -33,14 +33,24 @@ const MULTI_PART_SUFFIXES = new Set([
   "com.my",
 ]);
 
+// Second-level labels that countries use the same way everywhere:
+// "com.ng", "co.id", "gov.vn", "ac.nz". Recognised generically so a
+// look-alike on any of them ("paypa1.com.ng") is still read correctly,
+// without listing every country.
+const GENERIC_SECOND_LEVELS = new Set(["com", "co", "net", "org", "gov", "edu", "ac"]);
+
+function isMultiPartSuffix(secondLast: string, last: string): boolean {
+  if (MULTI_PART_SUFFIXES.has(`${secondLast}.${last}`)) return true;
+  return last.length === 2 && GENERIC_SECOND_LEVELS.has(secondLast);
+}
+
 export function registrableDomain(host: string): string {
   const parts = host.split(".");
   if (parts.length < 2) return host;
-  const lastTwo = parts.slice(-2).join(".");
-  if (parts.length >= 3 && MULTI_PART_SUFFIXES.has(lastTwo)) {
+  if (parts.length >= 3 && isMultiPartSuffix(parts[parts.length - 2]!, parts[parts.length - 1]!)) {
     return parts.slice(-3).join(".");
   }
-  return lastTwo;
+  return parts.slice(-2).join(".");
 }
 
 // Split a registrable domain into its name and its suffix:
@@ -64,7 +74,8 @@ export function isIpHost(host: string): boolean {
 // phishing page can't be served to the public from one of these, and
 // warning on someone's router login page is pure noise.
 export function isLocalHost(host: string): boolean {
-  const bare = stripBrackets(host);
+  // A fully-qualified "localhost." or "printer.local." is the same host.
+  const bare = stripBrackets(host).replace(/\.$/, "");
   if (bare === "localhost" || bare.endsWith(".localhost")) return true;
   if (bare.endsWith(".local") || bare.endsWith(".internal") || bare.endsWith(".lan")) return true;
   if (bare.endsWith(".home.arpa")) return true;

@@ -12,6 +12,9 @@ import { registrableDomain } from "./heuristics/domain";
 //     domains where the public can host their own pages on a subdomain
 //     (github.io, blogspot.com, weebly.com, web.app, pages.dev, ...):
 //     phishing pages live there, so they must go through full analysis.
+//   - No link shorteners or redirectors (bit.ly, t.co, ...): the address
+//     says nothing about where it leads, so they go through the page
+//     check, which follows the redirect.
 //   - When in doubt, leave it out. Missing entries are still analysed
 //     normally; a wrong entry can never warn.
 const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
@@ -39,7 +42,6 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
 
   // Google / Alphabet
   "youtube.com",
-  "youtu.be",
   "gmail.com",
   "google.co.uk",
   "google.ca",
@@ -57,8 +59,6 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
   "chrome.com",
   "chromium.org",
   "withgoogle.com",
-  "goo.gl",
-  "g.co",
   "blog.google",
   "googleblog.com",
   "waze.com",
@@ -76,18 +76,14 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
   "xbox.com",
   "skype.com",
   "bing.net",
-  "azure.com",
-  "visualstudio.com",
   "onedrive.com",
   "linkedin.com",
-  "lnkd.in",
   "github.com",
   "githubassets.com",
   "npmjs.com",
   "nuget.org",
   "hotmail.com",
   "microsoft365.com",
-  "aka.ms",
   "minecraft.net",
 
   // Apple
@@ -110,7 +106,6 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
   "amazon.com.au",
   "amazon.com.mx",
   "amazon.com.br",
-  "amzn.to",
   "amzn.com",
   "primevideo.com",
   "audible.com",
@@ -125,7 +120,6 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
   // Meta
   "facebook.com",
   "fb.com",
-  "fb.me",
   "instagram.com",
   "whatsapp.com",
   "messenger.com",
@@ -137,18 +131,12 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
   // Social, community, messaging
   "x.com",
   "twitter.com",
-  "t.co",
   "reddit.com",
-  "redd.it",
   "tiktok.com",
   "snapchat.com",
   "pinterest.com",
-  "pin.it",
-  "tumblr.com",
   "discord.com",
-  "discord.gg",
   "telegram.org",
-  "t.me",
   "signal.org",
   "slack.com",
   "zoom.us",
@@ -156,14 +144,9 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
   "nextdoor.com",
   "bsky.app",
   "mastodon.social",
-  "medium.com",
-  "substack.com",
   "patreon.com",
   "meetup.com",
   "eventbrite.com",
-  "linktr.ee",
-  "bit.ly",
-  "tinyurl.com",
 
   // Streaming, music, games
   "netflix.com",
@@ -242,7 +225,6 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
 
   // Banks, cards, payments, investing
   "paypal.com",
-  "paypal.me",
   "venmo.com",
   "cash.app",
   "zellepay.com",
@@ -433,13 +415,11 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
   "intercom.com",
   "mailchimp.com",
   "calendly.com",
-  "zoho.com",
   "grammarly.com",
   "evernote.com",
   "lastpass.com",
   "1password.com",
   "bitwarden.com",
-  "okta.com",
   "duo.com",
   "gitlab.com",
   "bitbucket.org",
@@ -448,8 +428,6 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
   "digitalocean.com",
   "godaddy.com",
   "namecheap.com",
-  "squarespace.com",
-  "wix.com",
   "wordpress.org",
   "mozilla.org",
   "firefox.com",
@@ -493,17 +471,8 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
   "duolingo.com",
   "quizlet.com",
   "chegg.com",
-  "instructure.com",
-  "blackboard.com",
   "collegeboard.org",
   "commonapp.org",
-  "mit.edu",
-  "harvard.edu",
-  "stanford.edu",
-  "berkeley.edu",
-  "wgu.edu",
-  "snhu.edu",
-  "asu.edu",
   "pearson.com",
   "mheducation.com",
   "cengage.com",
@@ -612,9 +581,24 @@ const KNOWN_DOMAINS: ReadonlySet<string> = new Set([
 // These are carved back out so they get full analysis.
 const USER_CONTENT_HOSTS: ReadonlySet<string> = new Set([
   "sites.google.com",
+  "docs.google.com", // Forms, published Docs
+  "drive.google.com",
+  "script.google.com",
   "forms.office.com",
+  "sway.office.com",
+  "new.express.adobe.com",
+  "express.adobe.com",
+  "customervoice.microsoft.com",
+  "forms.microsoft.com",
+  "onedrive.live.com",
+  "forms.zoho.com",
+  "web.archive.org", // serves copies of any page, phishing pages included
   "storage.googleapis.com",
 ]);
+
+// Endings only governments can register under. Every host below them is
+// an official site ("tax.service.gov.uk", "www2.ed.gov").
+const OFFICIAL_SUFFIXES = [".gov", ".mil", ".gov.uk"];
 
 // Is this host on (or under) a well-known site? "www.paypal.com" and
 // "accounts.google.com" are; "paypal.com.account-check.xyz" is not,
@@ -623,5 +607,6 @@ export function isKnownDomain(host: string): boolean {
   const h = host.startsWith("www.") ? host.slice(4) : host;
   if (USER_CONTENT_HOSTS.has(h)) return false;
   if (KNOWN_DOMAINS.has(h)) return true;
+  if (OFFICIAL_SUFFIXES.some((suffix) => h.endsWith(suffix))) return true;
   return KNOWN_DOMAINS.has(registrableDomain(h));
 }
