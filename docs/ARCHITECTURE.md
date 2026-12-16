@@ -67,6 +67,57 @@ Stack:
   - Manifest: permissions are webNavigation, storage, sidePanel only
               (see Permissions below). Adding one is a product decision.
 
+### How a verdict is reached
+The rule everything else follows: **a warning must rest on something we
+actually found.** "Never heard of this site" and "couldn't check" are
+not findings. Early builds asked the model to judge a bare address and
+told it to prefer "suspicious" when unsure; with only an address it was
+unsure about nearly everything, and legitimate sites and emails were
+flagged constantly.
+
+For a page the user navigates to, in order:
+
+1. **Cleared on the machine, nothing sent.** Not an http(s) page; a
+   local address (localhost, private IP ranges, `.local`); a well-known
+   site from `backend/src/known-domains.ts` (the extension imports the
+   backend's own file, so the lists cannot drift); the user's Trusted
+   sites; an unexpired Continue-anyway.
+2. **Backend heuristics.** The same clearing checks again (other
+   clients, defence in depth), then the one rule strong enough to warn
+   by itself: a deceptive look-alike of a brand (`typosquat-of-brand`).
+   Short brand names only match on visually deceptive swaps (digits,
+   `rn`/`m`, homoglyphs), never on plain edit distance, because real
+   sites sit one letter away from them: usps.com/ups.com,
+   usa.gov/ssa.gov, ubs.com/ups.com, xe.com/x.com. Everything else (a
+   public IP, a risky ending, punycode, a brand name inside another
+   domain, a near miss) is a hint for the model.
+3. **Page check** (`backend/src/page-inspect.ts`). The Worker fetches
+   the page itself and summarises it: redirect chain, title, password
+   prompt, off-site form targets, start of the visible text. Query
+   strings are dropped and token-looking paths fall back to the front
+   page so a one-time link is never consumed; local addresses are
+   refused on every hop; hops, time and bytes are capped.
+4. **Model** (Haiku), with the address, the hints, and the page summary
+   quoted as untrusted data. The prompt defaults to "safe" and asks for
+   concrete evidence. Afterwards the code enforces the rule: a non-safe
+   verdict with no hint, no password prompt and no off-site form is held
+   below the default warning threshold. An unreadable model reply is
+   answered "safe", not "suspicious".
+
+For an email: link heuristics first (a deceptive look-alike link or a
+bare public IP link is conclusive), then sender checks. A brand word in
+the display name with an unrelated address is conclusive only when a
+second signal agrees (pressure or credential language, or a free mail
+account); alone it is a hint, because "Chase" is also a first name and
+real brand mail often comes from a sister domain. An email from a
+well-known sender, linking only to well-known sites, with no signal at
+all is cleared without the model. The rest go to the model, whose prompt
+likewise defaults to "safe".
+
+Verdict caches (KV and the extension's local cache) carry a version in
+their key prefix. Bump it whenever verdict logic changes so stale
+warnings do not outlive the fix.
+
 ### Permissions (final, session 8b)
 Three permissions, no host permissions, no web-accessible resources.
 Each is justified for the Web Store reviewer in `store/permissions.md`.
@@ -347,18 +398,24 @@ ordered by user-visible impact.
      from the English list.
 
 ### Heuristic tuning
-Surfaced during smoke testing:
-- Typosquat heuristic should also try matching against the FIRST label
-  of a multi-word domain (e.g., "amaz0n" from "amaz0n-shipping.tk"),
-  not only the registrable domain. Currently we miss these.
+Done in the false-positive overhaul (see "How a verdict is reached"):
+typosquat matching on hyphenated parts of a name ("amaz0n-shipping.tk"),
+punycode decoding before the look-alike check, and brand-name-in-host as
+a signal.
+
+Still open:
 - Combined-signal scoring: a suspicious TLD plus a brand keyword in the
-  host name should score higher than the TLD alone. Currently each
-  heuristic fires independently with no compounding.
-- Prize-fraud / reward-scam emails ("you've won a gift card") don't
-  trigger the banner — no urgency language, no credential request, no
-  typosquat link, so heuristics are inconclusive and Haiku rates them
-  below 0.7. Needs either a reward-scam keyword heuristic or a lower
-  threshold for brand-impersonation-in-subject + unknown sender.
+  host name should score higher than either alone. Today both reach the
+  model as separate weak hints.
+- Prize-fraud / reward-scam emails ("you've won a gift card") rely on
+  the model alone; there is no keyword heuristic for them.
+- The known-sites list (`backend/src/known-domains.ts`) is hand-curated.
+  Replacing it with a maintained top-sites list plus the public-suffix
+  list would cover far more of the long tail.
+- Email links are never fetched (unsubscribe and one-time links must not
+  be opened on the user's behalf), so an email linking to an unknown
+  site is judged on its text and addresses only. The page check happens
+  if and when the user clicks through.
 
 ### Settings page (shipped in session 6; leftovers)
 Whitelist, sensitivity slider, backend URL override, and BYOK all

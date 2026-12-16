@@ -21,6 +21,7 @@ import {
 } from "./explain";
 import { runHeuristics } from "./heuristics";
 import { normalizeUrl } from "./heuristics/normalize";
+import { inspectPage } from "./page-inspect";
 import { ABOUT_HTML, PRIVACY_HTML } from "./pages";
 import {
   ANALYZE_LIMIT_PER_HOUR,
@@ -115,12 +116,13 @@ app.post("/analyze/url", async (c) => {
 
   const normalized = normalizeUrl(body.url);
   if (!normalized) {
+    // Not an http(s) page we can analyse (or not a URL at all). Nothing
+    // was found, so nothing is flagged.
     const resp: AnalyzeResponse = {
-      verdict: "suspicious",
+      verdict: "safe",
       confidence: 0.5,
       reasons: [],
-      explanation:
-        "We couldn't read this address as a normal web link. If you didn't expect it, it's worth a closer look.",
+      explanation: "This isn't a regular web page address, so there was nothing for us to check.",
     };
     return c.json(resp);
   }
@@ -138,6 +140,10 @@ app.post("/analyze/url", async (c) => {
     return c.json(heur.response);
   }
 
+  // The address alone didn't settle it, so look at the page itself
+  // before asking the model. null just means "no page evidence".
+  const page = await inspectPage(normalized);
+
   const key = apiKeyFor(c);
   let claudeVerdict: AnalyzeResponse;
   try {
@@ -145,6 +151,7 @@ app.post("/analyze/url", async (c) => {
       url: normalized.raw,
       host: normalized.host,
       heuristicHints: heur.inconclusiveReasons,
+      page,
       apiKey: key.apiKey,
     });
   } catch (e) {

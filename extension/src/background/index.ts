@@ -1,4 +1,12 @@
-import { EXPLAIN_CONTEXT_KEY_PREFIX, WARNING_PAGE_PATH } from "../shared/config";
+import { isLocalHost } from "../../../backend/src/heuristics/domain";
+import { isKnownDomain } from "../../../backend/src/known-domains";
+import {
+  EMAIL_VERDICT_KEY_PREFIX,
+  EXPLAIN_CONTEXT_KEY_PREFIX,
+  STALE_VERDICT_KEY_PREFIXES,
+  VERDICT_KEY_PREFIX,
+  WARNING_PAGE_PATH,
+} from "../shared/config";
 import { getSettings, isTrustedHost } from "../shared/settings";
 import type { AnalyzeEmailRequest, AnalyzeResponse, ExplainContext } from "../shared/types";
 import { analyzeEmail, analyzeUrl } from "./api";
@@ -13,13 +21,22 @@ import {
   putCachedVerdict,
 } from "./storage";
 
-// Schemes we never analyze. chrome:// and chrome-extension:// belong to
-// Chrome itself; about: and file: aren't realistic phishing vectors and
-// would just create noise + break local development.
-const SKIPPED_SCHEMES = ["chrome://", "chrome-extension://", "about:", "file://"];
+// Only real web pages are analyzed. Everything else (chrome://, about:,
+// file://, devtools://, view-source:, data:, blob:, other extensions) is
+// either Chrome's own surface or not a realistic phishing vector, and
+// warning there is pure noise.
+function isWebPage(url: URL): boolean {
+  return url.protocol === "http:" || url.protocol === "https:";
+}
 
-function shouldSkip(rawUrl: string): boolean {
-  return SKIPPED_SCHEMES.some((s) => rawUrl.startsWith(s));
+// Sites answered on the spot, without contacting the backend: addresses
+// on the user's own machine or network, and well-known established sites.
+// The lists are the backend's own (same files), so the two can't drift.
+// Besides never warning on these, it means the address of most everyday
+// browsing never leaves the machine at all.
+function isClearedLocally(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  return isLocalHost(host) || isKnownDomain(host);
 }
 
 // Malicious always warns. Suspicious warns only at or above the user's
@@ -43,11 +60,24 @@ function buildWarningUrl(originalUrl: string, verdict: AnalyzeResponse): string 
   return `${chrome.runtime.getURL(WARNING_PAGE_PATH)}?${params.toString()}`;
 }
 
+// On install/update, drop verdicts cached by an older version. Their keys
+// are no longer read (the prefix is versioned), so this is housekeeping:
+// without it a day's worth of dead entries would sit in storage.
+chrome.runtime.onInstalled.addListener(async () => {
+  const current = [VERDICT_KEY_PREFIX, EMAIL_VERDICT_KEY_PREFIX];
+  const all = await chrome.storage.local.get(null);
+  const stale = Object.keys(all).filter(
+    (key) =>
+      STALE_VERDICT_KEY_PREFIXES.some((p) => key.startsWith(p)) &&
+      !current.some((p) => key.startsWith(p)),
+  );
+  if (stale.length > 0) await chrome.storage.local.remove(stale);
+});
+
 chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
   // frameId 0 = top-level frame. Subframes (iframes) navigate constantly
   // and aren't the right surface for phishing UX.
   if (details.frameId !== 0) return;
-  if (shouldSkip(details.url)) return;
 
   let parsed: URL;
   try {
@@ -55,6 +85,8 @@ chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
   } catch {
     return;
   }
+  if (!isWebPage(parsed)) return;
+  if (isClearedLocally(parsed)) return;
 
   // Settings are read per navigation (not cached at startup) so a change
   // on the options page takes effect on the very next page load without

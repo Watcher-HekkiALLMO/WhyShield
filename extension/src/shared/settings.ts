@@ -18,9 +18,11 @@ export interface Settings {
   // "Suspicious" verdicts at or above this confidence trigger a warning.
   // Lower = more warnings.
   sensitivity: number;
-  // Exact host matches that are never analyzed. Lowercase, no scheme,
-  // port kept if present. Subdomains do NOT inherit (same rule as the
-  // Continue-anyway bypass list).
+  // Hosts that are never analyzed. Lowercase, no scheme, port kept if
+  // present. A leading "www." is ignored on both sides, so trusting
+  // "example.com" also covers "www.example.com" (people don't think of
+  // those as different sites). Other subdomains do NOT inherit (same rule
+  // as the Continue-anyway bypass list).
   trustedHosts: string[];
   urlWarnings: boolean;
   emailWarnings: boolean;
@@ -100,8 +102,13 @@ export function normalizeHost(raw: string): string | null {
   }
 }
 
+function withoutWww(host: string): string {
+  return host.startsWith("www.") ? host.slice(4) : host;
+}
+
 export function isTrustedHost(host: string, settings: Settings): boolean {
-  return settings.trustedHosts.includes(host.toLowerCase());
+  const wanted = withoutWww(host.toLowerCase());
+  return settings.trustedHosts.some((trusted) => withoutWww(trusted) === wanted);
 }
 
 function clampSensitivity(n: number): number {

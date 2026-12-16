@@ -1,28 +1,27 @@
 import type { Reason } from "../types";
+import { isIpHost, isLocalHost } from "./domain";
 import type { NormalizedUrl } from "./normalize";
-
-const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
 
 export interface IpHostHit {
   reason: Reason;
   confidence: number;
 }
 
-// Legit consumer-facing services use domain names, not bare IPs. A bare IP
-// on a login or banking-shaped URL is nearly always credential phishing or
-// a malware drop, so this is treated as conclusive.
+// A public numeric address instead of a domain name. Consumer-facing
+// services don't do this, so it is a real signal — but people also open
+// their own servers and devices by IP, so on a page the user navigated to
+// it is a hint for the model, not a verdict. (Inside an email it is
+// treated as conclusive; see email-heuristics/link-analysis.ts.)
+//
+// Private and loopback addresses never fire: a router or printer admin
+// page on 192.168.x.x is not a phishing page.
 export function detectIpHost(n: NormalizedUrl): IpHostHit | null {
-  // url.hostname keeps brackets around IPv6 addresses; strip them so the
-  // detail field is human-readable.
+  if (!isIpHost(n.host)) return null;
+  if (isLocalHost(n.host)) return null;
   const host = n.host;
   const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
-  const isIpv4 = IPV4_RE.test(bare);
-  // Cheap IPv6 sniff: contains a colon and no dots. Good enough — we just
-  // need to recognize "this is an IP," not validate the address.
-  const isIpv6 = bare.includes(":") && !bare.includes(".");
-  if (!isIpv4 && !isIpv6) return null;
   return {
     reason: { code: "ip-as-host", detail: bare },
-    confidence: 0.9,
+    confidence: 0.6,
   };
 }

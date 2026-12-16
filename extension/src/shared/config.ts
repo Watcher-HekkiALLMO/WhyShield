@@ -44,7 +44,15 @@ export const RATE_LIMITED_UNTIL_KEY = "rateLimitedUntil";
 
 // chrome.storage.local key prefixes for email state. Both are documented
 // next to their consumers in background/storage.ts.
-export const EMAIL_VERDICT_KEY_PREFIX = "email-verdict:";
+//
+// The verdict prefixes carry a version. Bump it whenever the verdict
+// logic changes in a way that makes stored verdicts wrong, so nobody
+// keeps seeing a stale warning for 24 hours after an update. v2: the
+// false-positive overhaul. (Entries under old prefixes are removed on
+// update; see background/index.ts.)
+export const VERDICT_KEY_PREFIX = "verdict:v2:";
+export const EMAIL_VERDICT_KEY_PREFIX = "email-verdict:v2:";
+export const STALE_VERDICT_KEY_PREFIXES = ["verdict:", "email-verdict:"];
 export const EMAIL_SAFE_KEY_PREFIX = "email-safe:";
 
 // chrome.storage.session key prefix for per-tab explain context. Full

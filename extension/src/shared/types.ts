@@ -6,6 +6,11 @@ export type Verdict = "safe" | "suspicious" | "malicious";
 
 export type ReasonCode =
   | "typosquat-of-brand"
+  | "near-brand-name"
+  | "brand-name-in-host"
+  | "known-domain"
+  | "local-address"
+  | "no-signals"
   | "suspicious-tld"
   | "ip-as-host"
   | "punycode-host"
@@ -18,6 +23,8 @@ export type ReasonCode =
   | "credential-request-language"
   | "free-email-brand-impersonation"
   | "link-typosquat-of-brand"
+  | "link-near-brand-name"
+  | "link-brand-name-in-host"
   | "link-ip-as-host"
   | "link-suspicious-tld"
   | "link-punycode-host"

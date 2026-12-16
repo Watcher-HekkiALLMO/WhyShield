@@ -29,7 +29,11 @@ export function analyzeLinks(links: readonly string[]): LinkAnalysisResult {
 
     const heur = runHeuristics(n);
 
+    // A conclusive "safe" (known site, local address) just means this
+    // link contributes nothing. Only a conclusive *malicious* link makes
+    // the whole email conclusive.
     if (heur.conclusive && heur.response) {
+      if (heur.response.verdict !== "malicious") continue;
       const original = heur.response.reasons[0];
       if (original) {
         return {
@@ -39,6 +43,19 @@ export function analyzeLinks(links: readonly string[]): LinkAnalysisResult {
           inconclusiveReasons: [],
         };
       }
+    }
+
+    // A link to a bare public IP address is only a hint when someone
+    // navigates there themselves, but inside an email it is as clean a
+    // phishing signal as a typosquat: real senders link to domain names.
+    const ipReason = heur.inconclusiveReasons.find((r) => r.code === "ip-as-host");
+    if (ipReason) {
+      return {
+        conclusive: true,
+        conclusiveReason: emailifyReason(ipReason, link),
+        conclusiveExplanation: explainConclusiveLink("ip-as-host"),
+        inconclusiveReasons: [],
+      };
     }
 
     for (const r of heur.inconclusiveReasons) {
@@ -70,6 +87,10 @@ function emailifyReasonCode(code: ReasonCode): ReasonCode {
       return "link-suspicious-tld";
     case "punycode-host":
       return "link-punycode-host";
+    case "near-brand-name":
+      return "link-near-brand-name";
+    case "brand-name-in-host":
+      return "link-brand-name-in-host";
     default:
       return code;
   }
@@ -80,7 +101,7 @@ function emailifyReasonCode(code: ReasonCode): ReasonCode {
 // heuristics/index.ts.
 function explainConclusiveLink(code: ReasonCode): string {
   if (code === "typosquat-of-brand") {
-    return "This email contains a link that looks one character off from a real brand's address — a common phishing trick. Even though the message itself looks normal, that mismatch is reason enough to treat the message as a likely impersonation.";
+    return "This email contains a link that is spelled almost exactly like a real brand's address — a common phishing trick. Even though the message itself looks normal, that mismatch is reason enough to treat the message as a likely impersonation.";
   }
   if (code === "ip-as-host") {
     return "This email contains a link that points to a numeric IP address instead of a domain name. Real services almost never do that, which is why this email looks like a phishing message.";

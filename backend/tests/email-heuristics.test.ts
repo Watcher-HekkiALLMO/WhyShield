@@ -26,17 +26,37 @@ describe("runEmailHeuristics — conclusive paths", () => {
     expect(v.response!.reasons[0]!.code).toBe("link-typosquat-of-brand");
   });
 
-  it("display-name spoof from unrelated host short-circuits to malicious", () => {
+  it("display-name spoof plus pressure language short-circuits to malicious", () => {
     const v = runEmailHeuristics(
       email({
         from: "PayPal Support <noreply@randomshop.xyz>",
         subject: "Account verification",
-        body: "Please verify your account.",
+        body: "Your account will be suspended. Click here to verify.",
       }),
     );
     expect(v.conclusive).toBe(true);
     expect(v.response!.verdict).toBe("malicious");
     expect(v.response!.reasons[0]!.code).toBe("display-name-spoof");
+  });
+
+  it("display-name spoof from a free mail account short-circuits to malicious", () => {
+    const v = runEmailHeuristics(
+      email({ from: "Chase Bank <alerts.chase@gmail.com>", subject: "Hello", body: "Hi." }),
+    );
+    expect(v.conclusive).toBe(true);
+    expect(v.response!.verdict).toBe("malicious");
+  });
+
+  it("a brand word in a display name alone is only a hint (Chase is also a first name)", () => {
+    const v = runEmailHeuristics(
+      email({
+        from: "Chase Miller <chase@millerplumbing.net>",
+        subject: "Quote for Thursday",
+        body: "Hi, attached is the quote we talked about.",
+      }),
+    );
+    expect(v.conclusive).toBe(false);
+    expect(v.inconclusiveReasons.map((r) => r.code)).toEqual(["display-name-spoof"]);
   });
 
   it("link conclusive fires before display-spoof check (link is cheaper)", () => {
@@ -54,9 +74,7 @@ describe("runEmailHeuristics — conclusive paths", () => {
 
 describe("runEmailHeuristics — inconclusive accumulation", () => {
   it("clean email yields no reasons and goes inconclusive", () => {
-    const v = runEmailHeuristics(
-      email({ subject: "Hi", body: "Lunch tomorrow?" }),
-    );
+    const v = runEmailHeuristics(email({ subject: "Hi", body: "Lunch tomorrow?" }));
     expect(v.conclusive).toBe(false);
     expect(v.inconclusiveReasons).toEqual([]);
   });
@@ -90,27 +108,21 @@ describe("runEmailHeuristics — inconclusive accumulation", () => {
   });
 
   it("accumulates auth-hint failures", () => {
-    const v = runEmailHeuristics(
-      email({ headerHints: { spfPass: false, dmarcPass: false } }),
-    );
+    const v = runEmailHeuristics(email({ headerHints: { spfPass: false, dmarcPass: false } }));
     const codes = v.inconclusiveReasons.map((r) => r.code);
     expect(codes).toContain("auth-spf-fail");
     expect(codes).toContain("auth-dmarc-fail");
   });
 
   it("flags an unparseable From and stops further From-dependent checks", () => {
-    const v = runEmailHeuristics(
-      email({ from: "totally not a header", replyTo: "foo@bar.com" }),
-    );
+    const v = runEmailHeuristics(email({ from: "totally not a header", replyTo: "foo@bar.com" }));
     expect(v.conclusive).toBe(false);
     expect(v.inconclusiveReasons.map((r) => r.code)).toContain("unparseable-from");
     expect(v.inconclusiveReasons.map((r) => r.code)).not.toContain("reply-to-mismatch");
   });
 
   it("collects link inconclusive reasons (e.g. suspicious TLD) without short-circuiting", () => {
-    const v = runEmailHeuristics(
-      email({ links: ["https://example.zip/sale"] }),
-    );
+    const v = runEmailHeuristics(email({ links: ["https://example.zip/sale"] }));
     expect(v.conclusive).toBe(false);
     expect(v.inconclusiveReasons.map((r) => r.code)).toContain("link-suspicious-tld");
   });
@@ -121,7 +133,7 @@ describe("runEmailHeuristics — tone compliance on conclusive copy", () => {
     const v = runEmailHeuristics(
       email({
         from: "Wells Fargo <support@randomshop.xyz>",
-        subject: "Verify",
+        subject: "Final notice",
       }),
     );
     const explanation = v.response!.explanation;
@@ -133,14 +145,56 @@ describe("runEmailHeuristics — tone compliance on conclusive copy", () => {
   });
 
   it("link-conclusive explanation has no banned words", () => {
-    const v = runEmailHeuristics(
-      email({ links: ["https://paypa1.com/login"] }),
-    );
+    const v = runEmailHeuristics(email({ links: ["https://paypa1.com/login"] }));
     const explanation = v.response!.explanation;
     expect(explanation).not.toMatch(/\battack\b/i);
     expect(explanation).not.toMatch(/\bdanger\b/i);
     expect(explanation).not.toMatch(/\bthreat\b/i);
     expect(explanation).not.toMatch(/\bfraud\b/i);
     expect(explanation).not.toMatch(/\bcriminal\b/i);
+  });
+});
+
+describe("runEmailHeuristics — ordinary mail is cleared without the model", () => {
+  it("a receipt from a well-known sender linking to well-known sites is safe", () => {
+    const v = runEmailHeuristics(
+      email({
+        from: "Amazon.com <auto-confirm@amazon.com>",
+        subject: "Your Amazon.com order has shipped",
+        body: "Track your package.",
+        links: [
+          "https://www.amazon.com/gp/your-account/order-details?orderID=1",
+          "https://www.ups.com/track",
+        ],
+      }),
+    );
+    expect(v.conclusive).toBe(true);
+    expect(v.response!.verdict).toBe("safe");
+  });
+
+  it("a link to a real site that sits one letter from a brand does not flag the email", () => {
+    for (const link of [
+      "https://www.usps.com/track",
+      "https://www.usa.gov/",
+      "https://www.ubs.com/",
+    ]) {
+      const v = runEmailHeuristics(
+        email({
+          from: "Newsletter <news@nytimes.com>",
+          subject: "Today",
+          body: "Read more.",
+          links: [link],
+        }),
+      );
+      expect(v.response?.verdict, link).toBe("safe");
+    }
+  });
+
+  it("an unknown sender with no signals goes to the model rather than being cleared", () => {
+    const v = runEmailHeuristics(
+      email({ from: "Someone <hi@tinyshop.example>", subject: "Hello", body: "Hi there." }),
+    );
+    expect(v.conclusive).toBe(false);
+    expect(v.inconclusiveReasons).toEqual([]);
   });
 });

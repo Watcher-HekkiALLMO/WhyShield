@@ -2,6 +2,7 @@ import {
   BYPASS_TTL_MS,
   EMAIL_SAFE_KEY_PREFIX,
   EMAIL_VERDICT_KEY_PREFIX,
+  VERDICT_KEY_PREFIX,
   VERDICT_TTL_MS,
 } from "../shared/config";
 import type {
@@ -23,7 +24,7 @@ async function sha256Hex(input: string): Promise<string> {
 // Verdict cache: keyed by sha256(host+pathname) so trivial query-string
 // variants of the same page share an entry.
 async function verdictKey(url: URL): Promise<string> {
-  return `verdict:${await sha256Hex(`${url.host}${url.pathname}`)}`;
+  return `${VERDICT_KEY_PREFIX}${await sha256Hex(`${url.host}${url.pathname}`)}`;
 }
 
 export async function getCachedVerdict(url: URL): Promise<AnalyzeResponse | null> {

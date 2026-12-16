@@ -6,7 +6,7 @@
 // content. Keep the two in step when the policy changes, and bump the
 // date in both.
 
-const POLICY_DATE = "2026-10-13";
+const POLICY_DATE = "2026-12-16";
 const POLICY_VERSION = "1.0.0";
 const REPO = "https://github.com/Watcher-HekkiALLMO/WhyShield";
 const CONTACT = "machz0813@gmail.com";
@@ -100,20 +100,46 @@ host, the sender address, or the link that was flagged.</li>
 <h2>What is sent, and why</h2>
 
 <h3>Web addresses</h3>
-<p>Every time a tab navigates to a new page, the extension sends the full address of that
-page (including the path and any query string) to the WhyShield server, which returns a
-verdict. The address is what the server needs to spot look-alike domains, suspicious endings,
-raw IP addresses, and punycode tricks.</p>
+<p>When a tab navigates to a new page that the extension cannot settle by itself, it sends
+the full address of that page (including the path and any query string) to the WhyShield
+server, which returns a verdict. The address is what the server needs to spot look-alike
+domains, suspicious endings, raw IP addresses, and punycode tricks.</p>
 <p>Addresses are <b>not</b> sent when:</p>
 <ul>
+<li>the site is a well-known, established site on the list built into the extension (search
+engines, major banks, shops, government sites and so on). These are cleared on your
+machine;</li>
+<li>the address is on your own device or local network (<code>localhost</code>, a router or
+printer at <code>192.168.x.x</code>, a <code>.local</code> name);</li>
 <li>the site is on your <b>Trusted sites</b> list (the address never leaves your machine, not
 even to the local cache);</li>
 <li>you chose <b>Continue anyway</b> on that site in the last hour;</li>
 <li>the same page was checked in the last 24 hours (the verdict is reused from a cache in
 your browser);</li>
-<li>the address is a <code>chrome://</code>, <code>chrome-extension://</code>,
-<code>about:</code>, or <code>file://</code> address;</li>
+<li>the address is not an <code>http://</code> or <code>https://</code> page
+(<code>chrome://</code>, <code>chrome-extension://</code>, <code>about:</code>,
+<code>file://</code> and the like);</li>
 <li>the <b>Warn me about look-alike websites</b> setting is off.</li>
+</ul>
+
+<h3>The server's own look at the page</h3>
+<p>An address alone often cannot tell a real site from a fake one, and guessing from the
+address is what makes a checker warn about perfectly good sites. So when the address does not
+settle it, the WhyShield server requests the page itself and looks at what is there: where it
+redirects, its title, whether it asks for a password, where its forms send data, and the first
+few hundred characters of visible text. That summary is given to Claude together with the
+address.</p>
+<p>This request is made by the server, not by your browser:</p>
+<ul>
+<li>It carries none of your cookies, logins, or identity. The site sees a visit from
+Cloudflare, identified as <code>WhyShield-LinkCheck</code>, not from you.</li>
+<li>The query string is dropped before the request, and if the path looks like it carries a
+one-time code (a password-reset, sign-in, confirm or unsubscribe link), only the site's front
+page is requested. The server never "clicks" such a link for you.</li>
+<li>It is never made for links inside emails you merely open, only for a page you actually
+navigate to.</li>
+<li>The page summary is used for that one verdict and discarded. It is not stored or
+logged.</li>
 </ul>
 <p>Only top-level navigations are checked. Frames and embedded content inside a page are
 not.</p>
@@ -219,8 +245,10 @@ removes all of it.</p>
 
 <h2>What WhyShield never does</h2>
 <ul>
-<li>It never reads the contents of any website other than Gmail. For every other site it
-sees only the address, and only at the moment you navigate there.</li>
+<li>The extension never reads the contents of any website other than Gmail. For every other
+site it sees only the address, and only at the moment you navigate there. (The server may
+fetch the public page for that address, as described above; it sees what any anonymous
+visitor would, never what is on your screen.)</li>
 <li>It never reads passwords, form fields, cookies, or your browsing history. It sees
 navigations as they happen; it does not open your history.</li>
 <li>It never stores full page addresses, subjects, or message text on the server. A stored

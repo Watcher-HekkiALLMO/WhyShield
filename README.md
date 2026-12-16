@@ -54,7 +54,7 @@ Expected response shape:
   "verdict": "malicious",
   "confidence": 0.95,
   "reasons": [{ "code": "typosquat-of-brand", "detail": "paypal.com" }],
-  "explanation": "This site looks one character off from paypal.com, which is a common phishing trick."
+  "explanation": "This site (paypa1.com) is spelled almost exactly like paypal.com, which is a common phishing trick. It may not be the real paypal.com."
 }
 ```
 

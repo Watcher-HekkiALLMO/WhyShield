@@ -10,10 +10,15 @@ async function sha256Hex(input: string): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// Bumped whenever the verdict logic changes in a way that makes stored
+// verdicts wrong. v2: the false-positive overhaul — every verdict cached
+// before it may be a warning for a perfectly good site.
+const CACHE_VERSION = "v2";
+
 // Build a cache key for a normalized URL. Prefixes with "url:" so URL
 // and email entries can never collide in the shared KV namespace.
 export async function cacheKeyForUrl(normalizedUrl: string): Promise<string> {
-  return `url:${await sha256Hex(normalizedUrl)}`;
+  return `url:${CACHE_VERSION}:${await sha256Hex(normalizedUrl)}`;
 }
 
 // Build a cache key for an email request. Hash inputs: from, subject,
@@ -24,7 +29,7 @@ export async function cacheKeyForUrl(normalizedUrl: string): Promise<string> {
 export async function cacheKeyForEmail(email: AnalyzeEmailRequest): Promise<string> {
   const sortedLinks = [...email.links].sort().join("\n");
   const input = [email.from, email.subject, email.body, sortedLinks].join("\n---\n");
-  return `email:${await sha256Hex(input)}`;
+  return `email:${CACHE_VERSION}:${await sha256Hex(input)}`;
 }
 
 export async function getCachedVerdict(

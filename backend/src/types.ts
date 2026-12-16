@@ -23,6 +23,14 @@ export interface Reason {
 
 export type ReasonCode =
   | "typosquat-of-brand"
+  // Weaker cousins of typosquat-of-brand: worth telling the model about,
+  // never enough to warn on their own.
+  | "near-brand-name"
+  | "brand-name-in-host"
+  // Reasons a URL was cleared without asking the model.
+  | "known-domain"
+  | "local-address"
+  | "no-signals"
   | "suspicious-tld"
   | "ip-as-host"
   | "punycode-host"
@@ -40,6 +48,8 @@ export type ReasonCode =
   | "link-ip-as-host"
   | "link-suspicious-tld"
   | "link-punycode-host"
+  | "link-near-brand-name"
+  | "link-brand-name-in-host"
   | "auth-spf-fail"
   | "auth-dkim-fail"
   | "auth-dmarc-fail"

@@ -45,7 +45,7 @@ describe("cacheKeyForEmail", () => {
   });
 
   it("uses an email: prefix and a 64-hex SHA-256", async () => {
-    expect(await cacheKeyForEmail(base)).toMatch(/^email:[0-9a-f]{64}$/);
+    expect(await cacheKeyForEmail(base)).toMatch(/^email:v2:[0-9a-f]{64}$/);
   });
 
   it("never collides with cacheKeyForUrl prefix", async () => {

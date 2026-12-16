@@ -10,13 +10,23 @@ function from(displayName: string | null, host: string): ParsedFrom {
 }
 
 describe("detectDisplayMismatch", () => {
-  it("fires conclusive when display claims PayPal but host is unrelated", () => {
+  it("fires when display claims PayPal but host is unrelated", () => {
     const hit = detectDisplayMismatch(from("PayPal Service", "randomshop.xyz"));
     expect(hit).not.toBeNull();
-    expect(hit!.conclusive).toBe(true);
     expect(hit!.reason.code).toBe("display-name-spoof");
     expect(hit!.reason.detail).toContain("PayPal");
     expect(hit!.reason.detail).toContain("randomshop.xyz");
+  });
+
+  it("does not fire when the sender is another well-known company (sister and parent domains)", () => {
+    expect(detectDisplayMismatch(from("TurboTax", "intuit.com"))).toBeNull();
+    expect(detectDisplayMismatch(from("Amazon.co.uk", "amazon.co.uk"))).toBeNull();
+    expect(detectDisplayMismatch(from("Microsoft OneDrive", "onedrive.com"))).toBeNull();
+    expect(detectDisplayMismatch(from("Venmo", "email.paypal.com"))).toBeNull();
+  });
+
+  it("still fires for a brand name on a free mail account", () => {
+    expect(detectDisplayMismatch(from("Chase Bank", "gmail.com"))).not.toBeNull();
   });
 
   it("does not fire when display name is null", () => {

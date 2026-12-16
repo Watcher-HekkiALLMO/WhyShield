@@ -1,30 +1,42 @@
-import { REGULATED_BRANDS, type RegulatedBrand } from "../email-brands";
+import { FREE_EMAIL_PROVIDERS, REGULATED_BRANDS, type RegulatedBrand } from "../email-brands";
 import { editDistance } from "../heuristics/typosquat";
+import { isKnownDomain } from "../known-domains";
 import type { Reason } from "../types";
 import type { ParsedFrom } from "./parse-from";
 
-// Detect display-name spoofing of a regulated brand.
+// Detect a display name that claims a regulated brand while the address
+// belongs to someone else.
 //
-// Logic (per session 4 spec):
-//   - Display name mentions a regulated brand (word-boundary case-
+// Fires when:
+//   - the display name mentions a regulated brand (word-boundary, case-
 //     insensitive match on humanName) AND
-//   - From host is NOT the brand's domain (or a subdomain of it) AND
-//   - From host is NOT a 1-edit typosquat of the brand's domain
-//   → conclusive malicious.
+//   - the From host is not the brand's domain or a subdomain of it AND
+//   - the From host is not a 1-edit typosquat of the brand's domain
+//     (that case is the link/typosquat heuristics' job) AND
+//   - the From host is not some other well-known company.
 //
-// The "neither real nor typosquat" wording is deliberate: the typosquat
-// case isn't this heuristic's responsibility. Legitimate mail comes from
-// brand-owned domains, full stop.
+// The last rule exists because real brand mail very often comes from a
+// sister or parent domain: "TurboTax" from intuit.com, "Amazon" from
+// amazon.co.uk, "Microsoft OneDrive" from onedrive.com, "Google" from
+// youtube.com. Free mail providers are well-known too, but anyone can get
+// an address there, so they stay in scope.
+//
+// On its own this is NOT conclusive. Brand words are also ordinary names
+// and words — "Chase Miller <chase@smallfirm.com>" is a person, and
+// "Dana via Google Docs" is a share notice. The orchestrator upgrades it
+// to conclusive only when a second, independent signal agrees (see
+// email-heuristics/index.ts).
 
 export interface DisplayMismatchHit {
   reason: Reason;
   confidence: number;
-  conclusive: boolean;
   brand: RegulatedBrand;
 }
 
 export function detectDisplayMismatch(parsed: ParsedFrom): DisplayMismatchHit | null {
   if (!parsed.displayName) return null;
+  const fromFreeProvider = FREE_EMAIL_PROVIDERS.has(parsed.host);
+  if (!fromFreeProvider && isKnownDomain(parsed.host)) return null;
 
   for (const brand of REGULATED_BRANDS) {
     if (!mentionsBrand(parsed.displayName, brand.humanName)) continue;
@@ -35,8 +47,7 @@ export function detectDisplayMismatch(parsed: ParsedFrom): DisplayMismatchHit | 
         code: "display-name-spoof",
         detail: `claims ${brand.humanName}, sent from ${parsed.host}`,
       },
-      confidence: 0.95,
-      conclusive: true,
+      confidence: 0.7,
       brand,
     };
   }

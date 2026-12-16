@@ -1,6 +1,6 @@
 # WhyShield privacy policy
 
-**Last updated: 2026-10-13.** Applies to WhyShield 1.0.0.
+**Last updated: 2026-12-16.** Applies to WhyShield 1.0.0.
 
 WhyShield is a Chrome extension that checks the websites you visit and the
 emails you open in Gmail for signs of phishing, then explains in plain
@@ -32,22 +32,51 @@ This page is also served at <https://whyshield-backend.knower.workers.dev/privac
 
 ### Web addresses
 
-Every time a tab navigates to a new page, the extension sends the full
-address of that page (including the path and any query string) to the
-WhyShield server, which returns a verdict. The address is what the server
-needs to spot look-alike domains, suspicious endings, raw IP addresses,
-and punycode tricks.
+When a tab navigates to a new page that the extension cannot settle by
+itself, it sends the full address of that page (including the path and any
+query string) to the WhyShield server, which returns a verdict. The
+address is what the server needs to spot look-alike domains, suspicious
+endings, raw IP addresses, and punycode tricks.
 
 Addresses are **not** sent when:
 
+- the site is a well-known, established site on the list built into the
+  extension (`backend/src/known-domains.ts`: search engines, major banks,
+  shops, government sites and so on). These are cleared on your machine;
+- the address is on your own device or local network (`localhost`, a
+  router or printer at `192.168.x.x`, a `.local` name);
 - the site is on your **Trusted sites** list (the address never leaves
   your machine, not even to the local cache);
 - you chose **Continue anyway** on that site in the last hour;
 - the same page was checked in the last 24 hours (the verdict is reused
   from a cache in your browser);
-- the address is a `chrome://`, `chrome-extension://`, `about:`, or
-  `file://` address;
+- the address is not an `http://` or `https://` page (`chrome://`,
+  `chrome-extension://`, `about:`, `file://` and the like);
 - the **Warn me about look-alike websites** setting is off.
+
+### The server's own look at the page
+
+An address alone often cannot tell a real site from a fake one, and
+guessing from the address is what makes a checker warn about perfectly
+good sites. So when the address does not settle it, the WhyShield server
+requests the page itself and looks at what is there: where it redirects,
+its title, whether it asks for a password, where its forms send data, and
+the first few hundred characters of visible text. That summary is given
+to Claude together with the address.
+
+This request is made by the server, not by your browser:
+
+- It carries none of your cookies, logins, or identity. The site sees a
+  visit from Cloudflare, identified as `WhyShield-LinkCheck`, not from
+  you.
+- The query string is dropped before the request, and if the path looks
+  like it carries a one-time code (a password-reset, sign-in, confirm or
+  unsubscribe link), only the site's front page is requested. The server
+  never "clicks" such a link for you.
+- It is never made for links inside emails you merely open, only for a
+  page you actually navigate to.
+- The page summary is used for that one verdict and discarded. It is not
+  stored or logged.
 
 Only top-level navigations are checked. Frames and embedded content inside
 a page are not.
@@ -161,9 +190,11 @@ Uninstalling the extension removes all of it.
 
 ## What WhyShield never does
 
-- It never reads the contents of any website other than Gmail. For every
-  other site it sees only the address, and only at the moment you
-  navigate there.
+- The extension never reads the contents of any website other than
+  Gmail. For every other site it sees only the address, and only at the
+  moment you navigate there. (The server may fetch the public page for
+  that address, as described above; it sees what any anonymous visitor
+  would, never what is on your screen.)
 - It never reads passwords, form fields, cookies, or your browsing
   history. It sees navigations as they happen; it does not open your
   history.

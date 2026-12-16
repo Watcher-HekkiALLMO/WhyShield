@@ -1,11 +1,18 @@
 import { BRAND_DOMAINS } from "../brands";
+import { isKnownDomain } from "../known-domains";
 import type { Reason } from "../types";
+import { registrableDomain, splitRegistrable } from "./domain";
 import type { NormalizedUrl } from "./normalize";
 import { foldHomoglyphs } from "./normalize";
+import { hostToUnicode } from "./punycode-decode";
 
 export interface TyposquatHit {
   reason: Reason;
   confidence: number;
+  // true → strong enough to warn on its own. false → a near miss that is
+  // only worth mentioning to the model (many real sites sit one letter
+  // away from a famous name: finance.com / binance.com).
+  conclusive: boolean;
 }
 
 // Damerau-Levenshtein: like Levenshtein, but counts a swap of two adjacent
@@ -37,48 +44,108 @@ export function editDistance(a: string, b: string): number {
   return d[m]![n]!;
 }
 
-// Strip a leading "www." so "www.paypa1.com" compares the same way
-// "paypa1.com" does.
 function stripWww(host: string): string {
   return host.startsWith("www.") ? host.slice(4) : host;
 }
 
-// Pragmatic shortcut for "registrable domain" without shipping a full
-// public-suffix list. Take the last two labels for most TLDs, last three
-// for the multi-part TLDs we explicitly know about. Brand list uses the
-// same shape so they match.
-const MULTI_PART_TLDS = new Set(["co.uk", "co.jp", "co.kr", "co.in", "com.au", "com.br", "com.mx"]);
+const BRAND_SET: ReadonlySet<string> = new Set(BRAND_DOMAINS);
+const BRANDS = BRAND_DOMAINS.map((domain) => {
+  const [name, suffix] = splitRegistrable(domain);
+  return { domain, name, suffix };
+});
 
-function registrableDomain(host: string): string {
-  const parts = host.split(".");
-  if (parts.length < 2) return host;
-  const lastTwo = parts.slice(-2).join(".");
-  if (parts.length >= 3 && MULTI_PART_TLDS.has(lastTwo)) {
-    return parts.slice(-3).join(".");
-  }
-  return lastTwo;
+// Names shorter than this are too easy to land next to by accident:
+// ubs.com is not a fake ups.com, usa.gov is not a fake ssa.gov, and
+// xe.com is not a fake x.com. For those we only accept a character
+// swap that is visually deceptive (see lookalikeForms).
+const MIN_NAME_FOR_EDIT_DISTANCE = 6;
+const MIN_NAME_FOR_NEAR_MISS = 5;
+const MIN_NAME_FOR_LOOKALIKE = 3;
+
+// Digit and letter-pair swaps that read as another letter at a glance.
+// "1" is ambiguous (l or i), so both readings are produced.
+function lookalikeForms(name: string): string[] {
+  const base = name
+    .replace(/0/g, "o")
+    .replace(/3/g, "e")
+    .replace(/5/g, "s")
+    .replace(/rn/g, "m")
+    .replace(/vv/g, "w");
+  return base.includes("1") ? [base.replace(/1/g, "l"), base.replace(/1/g, "i")] : [base];
 }
 
-// Detect if the host looks like a typo of one of our protected brand
-// domains. Conclusive (high confidence) when the registrable domain is
-// exactly 1 edit from a brand AND not equal to it.
-//
-// Distance 1 only — distance 2 catches too many false positives
-// (legitimate sites that happen to share a few letters). Distance 1 is
-// the classic typosquat sweet spot ("paypa1.com", "paypol.com",
-// "paypall.com").
-export function detectTyposquat(n: NormalizedUrl): TyposquatHit | null {
-  const candidate = foldHomoglyphs(stripWww(n.host));
-  const candidateReg = registrableDomain(candidate);
+// Does `name` read as `brandName` without being it? True for "paypa1",
+// "g00gle", "arnazon", and for homoglyph spoofs (which arrive here
+// already folded to Latin, so `changedByFolding` carries that fact).
+function isVisualLookalike(name: string, brandName: string, changedByFolding: boolean): boolean {
+  if (brandName.length < MIN_NAME_FOR_LOOKALIKE) return false;
+  if (name === brandName) return changedByFolding;
+  return lookalikeForms(name).includes(brandName);
+}
 
-  for (const brand of BRAND_DOMAINS) {
-    if (candidateReg === brand) return null; // exact match → not a typo
-    if (editDistance(candidateReg, brand) === 1) {
+// Detect a host dressed up as one of our protected brands.
+//
+// Conclusive:
+//   - a visually deceptive spelling of a brand name, on any ending and
+//     also as one hyphen-separated part ("paypa1.com", "amaz0n-help.top",
+//     Cyrillic "pаypal.com");
+//   - one typo away from a longer brand name on the brand's own ending,
+//     keeping the first letter ("paypall.com", "paypla.com").
+// Near miss (a hint for the model, never a warning by itself):
+//   - one typo away in any other case where the name is long enough to
+//     mean something.
+// Never fires for the brand's real domain or for a known site.
+export function detectTyposquat(n: NormalizedUrl): TyposquatHit | null {
+  const rawHost = stripWww(n.host);
+  const unicodeHost = hostToUnicode(rawHost);
+  const folded = foldHomoglyphs(unicodeHost);
+  const changedByFolding = folded !== unicodeHost;
+
+  const rawReg = registrableDomain(rawHost);
+  if (BRAND_SET.has(rawReg) || isKnownDomain(rawHost)) return null;
+
+  const reg = registrableDomain(folded);
+  const [name, suffix] = splitRegistrable(reg);
+  const parts = name.split("-");
+
+  for (const brand of BRANDS) {
+    for (const part of parts) {
+      if (isVisualLookalike(part, brand.name, changedByFolding)) {
+        return hit(brand.domain, 0.95, true);
+      }
+    }
+  }
+
+  for (const brand of BRANDS) {
+    if (suffix !== brand.suffix) continue;
+    if (brand.name.length < MIN_NAME_FOR_NEAR_MISS) continue;
+    if (editDistance(name, brand.name) !== 1) continue;
+    const strong = brand.name.length >= MIN_NAME_FOR_EDIT_DISTANCE && name[0] === brand.name[0];
+    return strong ? hit(brand.domain, 0.9, true) : hit(brand.domain, 0.5, false);
+  }
+
+  // A brand's exact name sitting inside somebody else's domain
+  // ("paypal-secure-login.com", "paypal.com.account-check.xyz"). Common
+  // in phishing, but also in fan sites, resellers and plain English
+  // ("target-marketing.com"), so it is only ever a hint.
+  const labels = new Set([...folded.split(".").slice(0, -1), ...parts]);
+  for (const brand of BRANDS) {
+    if (brand.name.length < MIN_NAME_FOR_NEAR_MISS) continue;
+    if (labels.has(brand.name)) {
       return {
-        reason: { code: "typosquat-of-brand", detail: brand },
-        confidence: 0.95,
+        reason: { code: "brand-name-in-host", detail: brand.domain },
+        confidence: 0.5,
+        conclusive: false,
       };
     }
   }
   return null;
+}
+
+function hit(brand: string, confidence: number, conclusive: boolean): TyposquatHit {
+  return {
+    reason: { code: conclusive ? "typosquat-of-brand" : "near-brand-name", detail: brand },
+    confidence,
+    conclusive,
+  };
 }

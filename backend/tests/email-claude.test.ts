@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildEmailUserMessage,
-  EMAIL_CLASSIFIER_SYSTEM_PROMPT,
-} from "../src/email-claude";
+import { buildEmailUserMessage, EMAIL_CLASSIFIER_SYSTEM_PROMPT } from "../src/email-claude";
 import type { AnalyzeEmailRequest } from "../src/types";
 
 const baseRequest: AnalyzeEmailRequest = {
@@ -31,9 +28,16 @@ describe("buildEmailUserMessage (classifier)", () => {
     expect(msg).toContain("Links found in body:\n(none)");
   });
 
-  it("renders '(no heuristic signals fired)' on empty hints", () => {
+  it("renders '(none fired)' on empty hints", () => {
     const msg = buildEmailUserMessage(baseRequest, []);
-    expect(msg).toContain("(no heuristic signals fired)");
+    expect(msg).toContain("Pre-filter signals:\n(none fired)");
+  });
+
+  it("wraps the untrusted email in <email> tags and labels weak hints", () => {
+    const msg = buildEmailUserMessage(baseRequest, [{ code: "reply-to-mismatch", detail: "x" }]);
+    expect(msg.startsWith("<email>\n")).toBe(true);
+    expect(msg).toContain("</email>");
+    expect(msg).toContain("reply-to-mismatch: x (weak: common in legitimate mail)");
   });
 
   it("formats heuristic hints as a bulleted list", () => {
