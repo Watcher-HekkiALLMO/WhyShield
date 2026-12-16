@@ -34,7 +34,7 @@ const MASCOT_ICONS = {
 export default defineManifest({
   manifest_version: 3,
   name: "WhyShield",
-  version: "1.0.0",
+  version: "1.1.0",
   // Doubles as the Web Store summary (132-char limit); keep in sync with
   // store/listing.md.
   description:

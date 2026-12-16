@@ -1,4 +1,4 @@
-import type { Reason, Verdict } from "../shared/types";
+import type { ExplainContext, Reason, Verdict } from "../shared/types";
 
 interface WarningParams {
   url: string;
@@ -130,6 +130,18 @@ function renderSourceUrl(el: HTMLElement, url: string, reasons: Reason[]): void 
   el.append(bad, url.slice(end));
 }
 
+// `type` discriminator is required: the side panel branches on context
+// kind (url vs email).
+function explainContext(params: WarningParams): ExplainContext {
+  return {
+    type: "url",
+    url: params.url,
+    verdict: params.verdict,
+    confidence: params.confidence,
+    reasons: params.reasons,
+  };
+}
+
 async function onExplainWhy(params: WarningParams): Promise<void> {
   // The side panel reads its context from chrome.storage.session on
   // mount (and on storage.onChanged, for repeat clicks). The background
@@ -142,16 +154,7 @@ async function onExplainWhy(params: WarningParams): Promise<void> {
   // the storage write before calling sendResponse.
   await chrome.runtime.sendMessage({
     type: "explain-context",
-    context: {
-      // `type` discriminator is required after the side panel started
-      // branching on context kind for the email flow. Missing it would
-      // crash the URL flow once sidepanel.ts treats ctx as a union.
-      type: "url",
-      url: params.url,
-      verdict: params.verdict,
-      confidence: params.confidence,
-      reasons: params.reasons,
-    },
+    context: explainContext(params),
   });
 
   const win = await chrome.windows.getCurrent();
@@ -212,6 +215,11 @@ function render(params: WarningParams): void {
 const params = parseParams();
 if (params) {
   render(params);
+  // Light up the "!" on the Watcher icon for this tab. Sent from here,
+  // once the warning is actually on screen, rather than by the worker
+  // when it redirects: Chrome resets a tab's badge when a navigation
+  // commits, which would wipe one set before this page loaded.
+  void chrome.runtime.sendMessage({ type: "alert-shown", context: explainContext(params) });
 } else {
   document.getElementById("headline")!.textContent = "Something went wrong";
   document.getElementById("explanation")!.textContent =

@@ -29,7 +29,7 @@ switched to Public only after a round of installs from the unlisted link.
 - [ ] **Small promo tile** 440×280 (see the promo section of
       `screenshots.md`).
 - [ ] **Package:** `cd extension && pnpm package`. Confirms the build,
-      writes `extension/release/whyshield-1.0.0.zip`, prints the file
+      writes `extension/release/whyshield-1.1.0.zip`, prints the file
       list. Check the list has no `.map`, `.vite/`, or README entries.
 
 ## Developer account
@@ -43,7 +43,7 @@ switched to Public only after a round of installs from the unlisted link.
 
 ## The listing
 
-- [ ] **New item** → upload `whyshield-1.0.0.zip`.
+- [ ] **New item** → upload `whyshield-1.1.0.zip`.
 - [ ] **Store listing tab**, from `store/listing.md`: name, summary
       (identical to the manifest description), description (paste the
       plain-text block), category Privacy & Security, language English
@@ -81,7 +81,7 @@ switched to Public only after a round of installs from the unlisted link.
       visibility change.
 - [ ] Add the store link and the five screenshot captions to the root
       `README.md`.
-- [ ] Tag the commit: `git tag v1.0.0 && git push --tags`.
+- [ ] Tag the commit: `git tag v1.1.0 && git push --tags`.
 
 ## Each later release
 

@@ -41,6 +41,10 @@ const SKIPPED_FOLDERS = new Set(["sent", "drafts", "scheduled", "chats"]);
 // this tab. Cleared on hash change (Gmail SPA navigation).
 const dismissed = new Set<string>();
 
+// What each currently-bannered message was flagged with, so the toolbar
+// badge can be restored without asking the backend again.
+const flagged = new Map<string, { payload: AnalyzeEmailRequest; verdict: AnalyzeResponse }>();
+
 // Re-entry guard. processCurrentMessage awaits the backend; we don't
 // want a second observer-fired tick stomping on it mid-flight.
 let processing = false;
@@ -96,7 +100,13 @@ async function processCurrentMessage(): Promise<void> {
 
     // De-dupe: if a banner already exists for this message, the work
     // below would just rebuild it identically. Skip.
-    if (findBanner(msgEl, messageId)) return;
+    if (findBanner(msgEl, messageId)) {
+      // Coming back to a view whose banner survived: the badge was
+      // cleared on the way out, so put it back.
+      const again = flagged.get(messageId);
+      if (again) alertShown(again.payload, again.verdict);
+      return;
+    }
 
     const from = extractSender(msgEl);
     if (!from) return; // can't analyze without a sender
@@ -131,6 +141,8 @@ async function processCurrentMessage(): Promise<void> {
         onDismissClick(messageId, msgEl);
       },
     });
+    flagged.set(messageId, { payload, verdict: result.verdict });
+    alertShown(payload, result.verdict);
   } finally {
     processing = false;
   }
@@ -169,11 +181,11 @@ function waitForMain(): Promise<HTMLElement> {
 // exposed to content scripts, and (b) the user gesture from this click
 // is preserved across the runtime.sendMessage boundary, which is what
 // chrome.sidePanel.open requires.
-async function onExplainClick(
+function explainContext(
   payload: AnalyzeEmailRequest,
   verdict: AnalyzeResponse,
-): Promise<void> {
-  const context: ExplainEmailContext = {
+): ExplainEmailContext {
+  return {
     type: "email",
     from: payload.from,
     replyTo: payload.replyTo,
@@ -185,7 +197,31 @@ async function onExplainClick(
     confidence: verdict.confidence,
     reasons: verdict.reasons,
   };
-  await chrome.runtime.sendMessage({ type: "explain-email-context", context });
+}
+
+async function onExplainClick(
+  payload: AnalyzeEmailRequest,
+  verdict: AnalyzeResponse,
+): Promise<void> {
+  await chrome.runtime.sendMessage({
+    type: "explain-email-context",
+    context: explainContext(payload, verdict),
+  });
+}
+
+// The "!" on the Watcher toolbar icon mirrors the banner: on while a
+// banner is showing in this tab, off as soon as it isn't. Gmail never
+// commits a navigation when moving between emails, so the worker can't
+// tell on its own; this script says so. Fire-and-forget: a badge that
+// fails to update must never break the banner.
+function alertShown(payload: AnalyzeEmailRequest, verdict: AnalyzeResponse): void {
+  void chrome.runtime
+    .sendMessage({ type: "alert-shown", context: explainContext(payload, verdict) })
+    .catch(() => undefined);
+}
+
+function alertCleared(): void {
+  void chrome.runtime.sendMessage({ type: "alert-cleared" }).catch(() => undefined);
 }
 
 // Mark as safe → persist the message ID, then remove the banner. The
@@ -198,6 +234,8 @@ async function onMarkSafeClick(messageId: string, msgEl: HTMLElement): Promise<v
   await chrome.runtime.sendMessage({ type: "mark-email-safe", messageId });
   const host = findBanner(msgEl, messageId);
   if (host) removeBanner(host);
+  flagged.delete(messageId);
+  alertCleared();
 }
 
 // Dismiss → in-memory only. Reappears on hashchange (clears the set) or
@@ -206,6 +244,8 @@ function onDismissClick(messageId: string, msgEl: HTMLElement): void {
   dismissed.add(messageId);
   const host = findBanner(msgEl, messageId);
   if (host) removeBanner(host);
+  flagged.delete(messageId);
+  alertCleared();
 }
 
 // Guard so the observer is attached at most once per content-script
@@ -228,6 +268,9 @@ async function startObserving(): Promise<void> {
   // Per spec, Dismiss reappears on "navigating away and back."
   window.addEventListener("hashchange", () => {
     dismissed.clear();
+    // The view changed, so whatever banner the badge was mirroring is
+    // gone. If the new view has a flagged email, the next pass re-sets it.
+    alertCleared();
     scheduleProcess();
   });
 

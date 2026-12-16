@@ -61,3 +61,10 @@ export const EMAIL_SAFE_KEY_PREFIX = "email-safe:";
 // from the toolbar without re-clicking "Explain why" lands on the
 // no-data state by design.
 export const EXPLAIN_CONTEXT_KEY_PREFIX = "explain:tab-";
+
+// chrome.storage.session key prefix for the per-tab toolbar alert. Holds
+// the ExplainContext of whatever was flagged in that tab for as long as
+// the "!" badge is showing, so clicking the Watcher icon can open the
+// explanation. Unlike the explain entry above it is not consumed on
+// read; it is removed when the alert is cleared.
+export const ALERT_CONTEXT_KEY_PREFIX = "alert:tab-";

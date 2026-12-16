@@ -1,6 +1,7 @@
 import { isLocalHost } from "../../../backend/src/heuristics/domain";
 import { isKnownDomain } from "../../../backend/src/known-domains";
 import {
+  ALERT_CONTEXT_KEY_PREFIX,
   EMAIL_VERDICT_KEY_PREFIX,
   EXPLAIN_CONTEXT_KEY_PREFIX,
   STALE_VERDICT_KEY_PREFIXES,
@@ -110,6 +111,80 @@ chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
   await chrome.tabs.update(details.tabId, { url: buildWarningUrl(details.url, verdict) });
 });
 
+// ---------- Toolbar alert ----------
+//
+// The warning page and the Gmail banner are easy to see, but the Watcher
+// icon itself gave no sign that anything had happened. While a warning is
+// showing in a tab, the icon in that tab carries a "!" badge (red for
+// malicious, amber for suspicious) and clicking it opens the explanation.
+// The badge only ever mirrors a warning that is actually on screen: it is
+// set by the surface that rendered the warning, never straight from a
+// verdict, so it can't light up for something the user was not shown.
+const ALERT_COLORS = { malicious: "#C62828", suspicious: "#B26A00" } as const;
+const DEFAULT_TITLE = "WhyShield";
+
+function alertKey(tabId: number): string {
+  return `${ALERT_CONTEXT_KEY_PREFIX}${tabId}`;
+}
+
+async function showAlert(tabId: number, context: ExplainContext): Promise<void> {
+  const color = context.verdict === "malicious" ? ALERT_COLORS.malicious : ALERT_COLORS.suspicious;
+  const what = context.type === "email" ? "this email" : "this site";
+  await Promise.all([
+    chrome.storage.session.set({ [alertKey(tabId)]: context }),
+    chrome.action.setBadgeText({ tabId, text: "!" }),
+    chrome.action.setBadgeBackgroundColor({ tabId, color }),
+    chrome.action.setBadgeTextColor({ tabId, color: "#FFFFFF" }),
+    chrome.action.setTitle({ tabId, title: `WhyShield flagged ${what}. Click to see why.` }),
+  ]);
+}
+
+async function clearAlert(tabId: number): Promise<void> {
+  await chrome.storage.session.remove(alertKey(tabId));
+  // The tab may already be gone (closed while a message was in flight).
+  await Promise.all([
+    chrome.action.setBadgeText({ tabId, text: "" }),
+    chrome.action.setTitle({ tabId, title: DEFAULT_TITLE }),
+  ]).catch(() => undefined);
+}
+
+async function hasAlert(tabId: number): Promise<boolean> {
+  const key = alertKey(tabId);
+  return (await chrome.storage.session.get(key))[key] !== undefined;
+}
+
+// Leaving the warning page (Continue anyway, Go back, typing a new
+// address) ends the alert. Gmail is a single-page app, so moving between
+// emails never commits a navigation; its content script clears the alert
+// itself.
+chrome.webNavigation.onCommitted.addListener(async (details) => {
+  if (details.frameId !== 0) return;
+  if (details.url.startsWith(chrome.runtime.getURL(WARNING_PAGE_PATH))) return;
+  if (await hasAlert(details.tabId)) await clearAlert(details.tabId);
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void chrome.storage.session.remove([alertKey(tabId), `${EXPLAIN_CONTEXT_KEY_PREFIX}${tabId}`]);
+});
+
+// Clicking the Watcher icon: with an alert showing, open the explanation
+// for it (same as pressing "Explain why"); otherwise open settings, so
+// the icon always does something.
+chrome.action.onClicked.addListener(async (tab) => {
+  const tabId = tab.id;
+  if (tabId === undefined) return;
+  const key = alertKey(tabId);
+  const context = (await chrome.storage.session.get(key))[key] as ExplainContext | undefined;
+  if (!context) {
+    await chrome.runtime.openOptionsPage();
+    return;
+  }
+  // CONTRACT: stash context BEFORE opening the panel (see the
+  // explain-email-context handler below).
+  await chrome.storage.session.set({ [`${EXPLAIN_CONTEXT_KEY_PREFIX}${tabId}`]: context });
+  await chrome.sidePanel.open({ tabId });
+});
+
 // Message channel for the warning page to ask the background worker for
 // privileged actions: registering a 1h bypass before continuing, or
 // closing the tab when "Go back" is pressed and there's no history.
@@ -138,6 +213,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       // before the entry exists and render no-data.
       const key = `${EXPLAIN_CONTEXT_KEY_PREFIX}${sender.tab.id}`;
       await chrome.storage.session.set({ [key]: msg.context as ExplainContext });
+      sendResponse({ ok: true });
+      return;
+    }
+    if (msg?.type === "alert-shown" && msg.context && sender.tab?.id !== undefined) {
+      await showAlert(sender.tab.id, msg.context as ExplainContext);
+      sendResponse({ ok: true });
+      return;
+    }
+    if (msg?.type === "alert-cleared" && sender.tab?.id !== undefined) {
+      await clearAlert(sender.tab.id);
       sendResponse({ ok: true });
       return;
     }

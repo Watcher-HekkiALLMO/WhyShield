@@ -1,6 +1,6 @@
 # WhyShield privacy policy
 
-**Last updated: 2026-12-16.** Applies to WhyShield 1.0.0.
+**Last updated: 2026-12-16.** Applies to WhyShield 1.1.0.
 
 WhyShield is a Chrome extension that checks the websites you visit and the
 emails you open in Gmail for signs of phishing, then explains in plain
@@ -255,4 +255,8 @@ Miguel Cardenas, <machz0813@gmail.com>. You can also open an issue at
 
 ## Changelog
 
+- **2026-12-16.** For WhyShield 1.1.0. Well-known sites and local
+  addresses are now cleared on your machine and never sent. For addresses
+  that cannot be settled otherwise, the server now fetches the public page
+  itself (without your cookies or identity) to look at what is there.
 - **2026-10-13.** First version, for WhyShield 1.0.0.

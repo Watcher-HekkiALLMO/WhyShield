@@ -25,7 +25,7 @@ Then in Chrome:
 2. Toggle **Developer mode** on (top right).
 3. Click **Load unpacked**.
 4. Select `extension/dist/`.
-5. Pin WhyShield to the toolbar via the puzzle-piece menu (optional, but helps you see when the extension is active).
+5. Pin WhyShield to the toolbar via the puzzle-piece menu. While a warning is showing in a tab, the icon carries a "!" badge (red for malicious, amber for suspicious), and clicking it opens the explanation.
 
 ## Dev workflow
 
@@ -108,7 +108,7 @@ After loading the updated extension: navigate to `http://paypa1.com/login`. The 
 
 ## Settings page
 
-Open it by right-clicking the WhyShield toolbar icon → **Options**, or via `chrome://extensions` → WhyShield → **Details** → **Extension options**. It opens in a full tab.
+Open it by clicking the WhyShield toolbar icon (when no warning is showing), by right-clicking it → **Options**, or via `chrome://extensions` → WhyShield → **Details** → **Extension options**. It opens in a full tab.
 
 | Setting | Default | Stored in | Notes |
 | --- | --- | --- | --- |

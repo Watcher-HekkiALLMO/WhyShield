@@ -7,7 +7,7 @@
 // date in both.
 
 const POLICY_DATE = "2026-12-16";
-const POLICY_VERSION = "1.0.0";
+const POLICY_VERSION = "1.1.0";
 const REPO = "https://github.com/Watcher-HekkiALLMO/WhyShield";
 const CONTACT = "machz0813@gmail.com";
 
@@ -299,7 +299,11 @@ within 24 hours and counters within 2 hours.</p>
 
 <h2>Changelog</h2>
 <ul>
-<li><b>${POLICY_DATE}.</b> First version, for WhyShield ${POLICY_VERSION}.</li>
+<li><b>${POLICY_DATE}.</b> For WhyShield ${POLICY_VERSION}. Well-known sites and local
+addresses are now cleared on your machine and never sent. For addresses that cannot be settled
+otherwise, the server now fetches the public page itself (without your cookies or identity) to
+look at what is there.</li>
+<li><b>2026-10-13.</b> First version, for WhyShield 1.0.0.</li>
 </ul>`,
 );
 
